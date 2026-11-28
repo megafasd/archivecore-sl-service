@@ -31,5 +31,5 @@ COPY apps/${APP}/prisma.config.ts ./apps/${APP}/prisma.config.ts
 COPY apps/${APP}/prisma ./apps/${APP}/prisma
 USER node
 # Apply pending migrations, then start. migrate deploy never resets data.
-CMD npx prisma migrate deploy --config apps/${APP}/prisma.config.ts \
- && node dist/apps/${APP}/src/main.js
+# exec: node becomes PID 1 and receives SIGTERM for a clean shutdown.
+CMD ["sh", "-c", "npx prisma migrate deploy --config apps/$APP/prisma.config.ts && exec node dist/apps/$APP/src/main.js"]
