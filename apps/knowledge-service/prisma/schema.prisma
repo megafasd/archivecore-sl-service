@@ -31,6 +31,8 @@ model Document {
   durationMs     BigInt?  @map("duration_ms")
   sizeBytes      BigInt   @default(0) @map("size_bytes")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// What the user knows about the file (artist, speaker, corrections); shown to the chat model.
+  note           String   @default("")
   chunks         Chunk[]
 
   @@index([conversationId])
@@ -47,6 +49,8 @@ model Chunk {
   startMs    BigInt?                      @map("start_ms")
   endMs      BigInt?                      @map("end_ms")
   framePath  String?                      @map("frame_path")
+  /// True once the user has corrected this chunk's text.
+  edited     Boolean                      @default(false)
   embedding  Unsupported("vector(1024)")
   /// GENERATED ALWAYS AS (to_tsvector('english', content)) STORED, set in migration SQL.
   tsv        Unsupported("tsvector")?

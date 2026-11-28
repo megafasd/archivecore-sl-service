@@ -12,7 +12,7 @@ const MAX_TOP_K = 50;
 /** Columns selected for every chunk returned over gRPC. */
 const CHUNK_COLUMNS = `
   c.id, c.document_id, c.chunk_index, c.content, c.token_count,
-  c.start_ms, c.end_ms, c.frame_path,
+  c.start_ms, c.end_ms, c.frame_path, c.edited,
   vector_dims(c.embedding) AS embedding_dim,
   (c.embedding::real[])[1:${PREVIEW_VALUES}] AS embedding_preview`;
 
@@ -33,6 +33,7 @@ interface ChunkRow {
   start_ms: bigint | null;
   end_ms: bigint | null;
   frame_path: string | null;
+  edited: boolean;
   embedding_dim: number;
   embedding_preview: number[] | null;
 }
@@ -40,6 +41,7 @@ interface ChunkRow {
 interface HitRow extends ChunkRow {
   filename: string;
   modality: string;
+  note: string;
   similarity: number;
 }
 
@@ -116,6 +118,30 @@ export class ChunksRepository {
   }
 
   /**
+   * Replaces a chunk's text with the user's correction. The caller re-embeds
+   * it; the generated tsvector updates itself, so full-text search finds the
+   * corrected words at once. Returns null if the chunk does not exist.
+   */
+  async updateContent(
+    id: string,
+    content: string,
+    tokenCount: number,
+    embedding: number[],
+  ): Promise<Chunk | null> {
+    this.assertDim(embedding);
+    const updated = await this.prisma.$executeRawUnsafe(
+      `UPDATE chunks
+         SET content = $2, token_count = $3, embedding = $4::vector, edited = true
+       WHERE id = $1::uuid`,
+      id,
+      content,
+      tokenCount,
+      toVectorLiteral(embedding),
+    );
+    return updated ? this.get(id) : null;
+  }
+
+  /**
    * Hybrid search: a vector (cosine) candidate list and a full-text candidate
    * list, fused with Reciprocal Rank Fusion. Every hit carries its cosine
    * similarity so the caller can apply a relevance threshold.
@@ -149,7 +175,7 @@ export class ChunksRepository {
       if (fused.length === 0) return [];
 
       const rows = await tx.$queryRawUnsafe<HitRow[]>(
-        `SELECT ${CHUNK_COLUMNS}, d.filename, d.modality,
+        `SELECT ${CHUNK_COLUMNS}, d.filename, d.modality, d.note,
                 1 - (c.embedding <=> $1::vector) AS similarity
          FROM chunks c JOIN documents d ON d.id = c.document_id
          WHERE c.id = ANY($2::uuid[])`,
@@ -170,6 +196,7 @@ export class ChunksRepository {
             vectorRank: f.ranks[0],
             textRank: f.ranks[1],
             rrfScore: f.score,
+            note: row.note,
           },
         ];
       });
@@ -241,6 +268,7 @@ function toChunk(r: ChunkRow): Chunk {
     startMs: r.start_ms === null ? -1 : Number(r.start_ms),
     endMs: r.end_ms === null ? -1 : Number(r.end_ms),
     framePath: r.frame_path ?? '',
+    edited: r.edited,
     embeddingDim: r.embedding_dim,
     embeddingPreview: (r.embedding_preview ?? []).map(Number),
   };

@@ -86,7 +86,8 @@ export class ConversationsController implements ConversationServiceController {
         conversationId: req.conversationId,
         role: req.role,
         content: req.content,
-        citations: parseCitations(req.citationsJson),
+        citations: parseJsonArray(req.citationsJson, 'citations_json'),
+        attachments: parseJsonArray(req.attachmentsJson, 'attachments_json'),
         promptTokens: req.promptTokens ?? 0,
         completionTokens: req.completionTokens ?? 0,
       },
@@ -111,12 +112,16 @@ export class ConversationsController implements ConversationServiceController {
   }
 }
 
-function parseCitations(json: string): Prisma.InputJsonValue {
+/** Parses an opaque JSON array field; empty means []. */
+function parseJsonArray(
+  json: string | undefined,
+  field: string,
+): Prisma.InputJsonValue {
   if (!json) return [];
   try {
     return JSON.parse(json) as Prisma.InputJsonValue;
   } catch {
-    throw invalid('citations_json is not valid JSON');
+    throw invalid(`${field} is not valid JSON`);
   }
 }
 
@@ -134,5 +139,6 @@ function toMessage(m: MessageRow): Message {
     promptTokens: m.promptTokens,
     completionTokens: m.completionTokens,
     createdAt: m.createdAt.toISOString(),
+    attachmentsJson: JSON.stringify(m.attachments ?? []),
   };
 }

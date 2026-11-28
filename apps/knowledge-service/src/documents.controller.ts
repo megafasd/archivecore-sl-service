@@ -9,12 +9,15 @@ import {
   Empty,
   IdRequest,
   ListDocumentsRequest,
+  UpdateNoteRequest,
   UpdateStatusRequest,
 } from '@app/contracts/knowledge';
 import { DocumentsService } from './documents.service';
 import { Prisma } from './generated/prisma/client';
 import { PrismaService } from './prisma.service';
 
+/** A note is a few facts (artist, speaker, a correction), not a document. */
+const MAX_NOTE_LENGTH = 500;
 const MODALITIES = ['text', 'audio', 'video'];
 const SCOPES = ['library', 'conversation'];
 const STATUSES = [
@@ -117,6 +120,25 @@ export class DocumentsController implements DocumentServiceController {
       throw notFound('document', req.id);
     return {};
   }
+
+  async updateNote(req: UpdateNoteRequest): Promise<Document> {
+    assertUuid(req.id);
+    const note = (req.note ?? '').trim();
+    if (note.length > MAX_NOTE_LENGTH)
+      throw invalid(`note is longer than ${MAX_NOTE_LENGTH} characters`);
+    try {
+      const doc = await this.prisma.document.update({
+        where: { id: req.id },
+        data: { note },
+        include: withChunkCount,
+      });
+      return toDocument(doc);
+    } catch (e) {
+      if ((e as { code?: string }).code === 'P2025')
+        throw notFound('document', req.id);
+      throw e;
+    }
+  }
 }
 
 function toDocument(d: DocumentRow): Document {
@@ -133,5 +155,6 @@ function toDocument(d: DocumentRow): Document {
     sizeBytes: Number(d.sizeBytes),
     chunkCount: d._count.chunks,
     createdAt: d.createdAt.toISOString(),
+    note: d.note,
   };
 }

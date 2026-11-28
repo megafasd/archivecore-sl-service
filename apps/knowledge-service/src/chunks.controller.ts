@@ -1,5 +1,5 @@
 import { Controller } from '@nestjs/common';
-import { assertUuid, notFound } from '@app/common';
+import { assertUuid, invalid, notFound } from '@app/common';
 import {
   Chunk,
   ChunkList,
@@ -10,6 +10,7 @@ import {
   InsertChunksRequest,
   SearchReply,
   SearchRequest,
+  UpdateChunkRequest,
 } from '@app/contracts/knowledge';
 import { ChunksRepository } from './chunks.repository';
 
@@ -46,5 +47,19 @@ export class ChunksController implements ChunkServiceController {
       topK: req.topK ?? 0,
     });
     return { hits };
+  }
+
+  async updateContent(req: UpdateChunkRequest): Promise<Chunk> {
+    assertUuid(req.id);
+    const content = (req.content ?? '').trim();
+    if (!content) throw invalid('content must not be empty');
+    const chunk = await this.chunks.updateContent(
+      req.id,
+      content,
+      req.tokenCount ?? 0,
+      req.embedding ?? [],
+    );
+    if (!chunk) throw notFound('chunk', req.id);
+    return chunk;
   }
 }
