@@ -1,1 +1,2 @@
-src/generated/
+apps/*/src/generated/
+libs/contracts/src/

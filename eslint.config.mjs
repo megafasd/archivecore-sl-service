@@ -6,7 +6,7 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['eslint.config.mjs', 'src/generated/**', 'scripts/**'],
+    ignores: ['eslint.config.mjs', 'apps/*/src/generated/**', 'libs/contracts/**', 'scripts/**', 'apps/*/prisma.config.ts'],
   },
   eslint.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,

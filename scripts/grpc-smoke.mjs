@@ -1,38 +1,52 @@
-// End-to-end smoke test of the gRPC API against a running Service Layer and Postgres.
+// End-to-end smoke test of both data services (gRPC + the Redis event between them).
 // Embeddings come from Ollama so the search results are meaningful.
-//   node scripts/grpc-smoke.mjs [host:port]
+//   node scripts/grpc-smoke.mjs [knowledge host:port] [conversation host:port]
 import grpc from '@grpc/grpc-js';
 import protoLoader from '@grpc/proto-loader';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 
-const target = process.argv[2] ?? 'localhost:50051';
+const knowledgeAt = process.argv[2] ?? 'localhost:50051';
+const conversationAt = process.argv[3] ?? 'localhost:50052';
 const ollama = process.env.OLLAMA_URL ?? 'http://localhost:11434';
 const embedModel = process.env.EMBED_MODEL ?? 'qwen3-embedding:0.6b';
 
-const def = protoLoader.loadSync(
-  join(import.meta.dirname, '..', 'proto', 'rag.proto'),
-  {
+const load = (file, pkgPath) => {
+  const def = protoLoader.loadSync(join(import.meta.dirname, '..', 'proto', file), {
     keepCase: false,
     longs: Number,
     enums: String,
     defaults: true,
-  },
-);
-const pkg = grpc.loadPackageDefinition(def).rag.v1;
-const client = (name) => {
+  });
+  return pkgPath.split('.').reduce((o, k) => o[k], grpc.loadPackageDefinition(def));
+};
+const knowledge = load('knowledge.proto', 'rag.knowledge.v1');
+const conversation = load('conversation.proto', 'rag.conversation.v1');
+
+const client = (pkg, name, target) => {
   const c = new pkg[name](target, grpc.credentials.createInsecure());
   return new Proxy(c, {
     get: (t, m) => (req) =>
-      new Promise((res, rej) =>
-        t[m](req, (err, out) => (err ? rej(err) : res(out))),
-      ),
+      new Promise((res, rej) => t[m](req, (err, out) => (err ? rej(err) : res(out)))),
   });
 };
-const health = client('HealthService');
-const docs = client('DocumentService');
-const chunks = client('ChunkService');
-const convs = client('ConversationService');
+const health = client(knowledge, 'HealthService', knowledgeAt);
+const docs = client(knowledge, 'DocumentService', knowledgeAt);
+const chunks = client(knowledge, 'ChunkService', knowledgeAt);
+const convHealth = client(conversation, 'HealthService', conversationAt);
+const convs = client(conversation, 'ConversationService', conversationAt);
+
+/** Events are asynchronous: retry an assertion for a few seconds. */
+async function eventually(check, what) {
+  for (let i = 0; i < 50; i++) {
+    try {
+      return await check();
+    } catch {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+  throw new Error(`timed out waiting for: ${what}`);
+}
 
 async function embed(texts) {
   const r = await fetch(`${ollama}/api/embed`, {
@@ -43,8 +57,9 @@ async function embed(texts) {
 }
 
 const h = await health.check({});
-console.log('health', h);
+console.log('knowledge health', h);
 assert.equal(h.database, true);
+assert.equal((await convHealth.check({})).database, true);
 
 const conv = await convs.create({ title: 'smoke' });
 const lib = await docs.create({
@@ -185,9 +200,15 @@ await assert.rejects(
   /dimensions/,
 );
 
-// Clean up: deleting a conversation cascades to its messages and attachments.
+// Deleting a conversation removes its messages (same database) and, through the
+// conversation.deleted event, its attachments in knowledge-service (other database).
 await convs.delete({ id: conv.id });
 await convs.delete({ id: other.id });
-await assert.rejects(docs.get({ id: att.id }), /not found/);
+await assert.rejects(convs.listMessages({ id: conv.id }), /not found/);
+await eventually(
+  () => assert.rejects(docs.get({ id: att.id }), /not found/),
+  'attachment removed by conversation.deleted',
+);
+console.log('conversation.deleted removed the attachment in the other service: ok');
 await docs.delete({ id: lib.id });
 console.log('all checks passed');
