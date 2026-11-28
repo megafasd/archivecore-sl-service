@@ -159,6 +159,25 @@ hits = await search('What is the codename of the launch?', conv.id);
 assert.equal(hits[0].filename, 'secret.txt');
 console.log('attachment visible only inside its conversation: ok');
 
+// document_ids narrows a search to the given files, even when another file matches better.
+{
+  const [vec] = await embed(['What is the codename of the launch?']);
+  const { hits: onlyLib } = await chunks.search({
+    embedding: vec,
+    queryText: 'codename launch',
+    conversationId: conv.id,
+    topK: 3,
+    documentIds: [lib.id],
+  });
+  assert.ok(onlyLib.length > 0, 'restricted search returned nothing');
+  assert.ok(onlyLib.every((x) => x.chunk.documentId === lib.id), 'restricted search left its documents');
+  await assert.rejects(
+    chunks.search({ embedding: vec, queryText: '', conversationId: '', topK: 3, documentIds: ['not-a-uuid'] }),
+    /document_ids/,
+  );
+  console.log('document_ids narrows the search: ok');
+}
+
 const other = await convs.create({ title: 'other' });
 hits = await search('What is the codename of the launch?', other.id);
 assert.ok(

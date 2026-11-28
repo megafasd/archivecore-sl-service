@@ -16,10 +16,14 @@ const CHUNK_COLUMNS = `
   vector_dims(c.embedding) AS embedding_dim,
   (c.embedding::real[])[1:${PREVIEW_VALUES}] AS embedding_preview`;
 
-/** Which documents a search may see: ready library docs, plus this conversation's attachments. */
+/**
+ * Which documents a search may see: ready library docs, plus this conversation's
+ * attachments, optionally narrowed to given documents ($4, empty = all).
+ */
 const SEARCH_SCOPE = `
   d.status = 'ready'
-  AND (d.scope = 'library' OR d.conversation_id = $2::uuid)`;
+  AND (d.scope = 'library' OR d.conversation_id = $2::uuid)
+  AND (cardinality($4::uuid[]) = 0 OR d.id = ANY($4::uuid[]))`;
 
 /** The subset of the Prisma client usable both inside and outside a transaction. */
 type Db = Pick<PrismaService, '$queryRawUnsafe' | '$executeRawUnsafe'>;
@@ -50,6 +54,8 @@ export interface SearchParams {
   queryText: string;
   conversationId: string;
   topK: number;
+  /** Restrict the search to these documents; empty searches everything in scope. */
+  documentIds?: string[];
 }
 
 /**
@@ -152,6 +158,7 @@ export class ChunksRepository {
     const candidates = Math.max(topK * 4, 20);
     const vector = toVectorLiteral(p.embedding);
     const conversationId = p.conversationId || null;
+    const documentIds = p.documentIds ?? [];
 
     return this.prisma.$transaction(async (tx) => {
       // SET LOCAL lasts for this transaction only. Let the HNSW scan keep going
@@ -166,9 +173,16 @@ export class ChunksRepository {
         vector,
         conversationId,
         candidates,
+        documentIds,
       );
       const textIds = p.queryText.trim()
-        ? await textCandidates(tx, p.queryText, conversationId, candidates)
+        ? await textCandidates(
+            tx,
+            p.queryText,
+            conversationId,
+            candidates,
+            documentIds,
+          )
         : [];
 
       const fused = reciprocalRankFusion([vectorIds, textIds]).slice(0, topK);
@@ -218,6 +232,7 @@ async function vectorCandidates(
   vector: string,
   conversationId: string | null,
   limit: number,
+  documentIds: string[],
 ): Promise<string[]> {
   const rows = await db.$queryRawUnsafe<{ id: string }[]>(
     `SELECT c.id FROM chunks c JOIN documents d ON d.id = c.document_id
@@ -227,6 +242,7 @@ async function vectorCandidates(
     vector,
     conversationId,
     limit,
+    documentIds,
   );
   return rows.map((r) => r.id);
 }
@@ -236,6 +252,7 @@ async function textCandidates(
   queryText: string,
   conversationId: string | null,
   limit: number,
+  documentIds: string[],
 ): Promise<string[]> {
   // plainto_tsquery ANDs every word, which rarely matches a full question.
   // OR the lexemes instead and let ts_rank_cd reward chunks that match more of them.
@@ -250,6 +267,7 @@ async function textCandidates(
     queryText,
     conversationId,
     limit,
+    documentIds,
   );
   return rows.map((r) => r.id);
 }

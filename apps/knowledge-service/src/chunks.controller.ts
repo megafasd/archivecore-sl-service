@@ -40,11 +40,14 @@ export class ChunksController implements ChunkServiceController {
 
   async search(req: SearchRequest): Promise<SearchReply> {
     if (req.conversationId) assertUuid(req.conversationId, 'conversation_id');
+    const documentIds = req.documentIds ?? [];
+    for (const id of documentIds) assertUuid(id, 'document_ids');
     const hits = await this.chunks.search({
       embedding: req.embedding ?? [],
       queryText: req.queryText ?? '',
       conversationId: req.conversationId ?? '',
       topK: req.topK ?? 0,
+      documentIds,
     });
     return { hits };
   }
