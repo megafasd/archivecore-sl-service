@@ -15,7 +15,7 @@ The `.proto` files are owned here; the business layer syncs copies.
 
 | Proto | Services |
 |---|---|
-| [`proto/knowledge.proto`](proto/knowledge.proto) | `HealthService`, `DocumentService` (Create, UpdateStatus, Get, List, Delete), `ChunkService` (InsertBatch, ListByDocument, Get, Search) |
+| [`proto/knowledge.proto`](proto/knowledge.proto) | `HealthService`, `DocumentService` (Create, UpdateStatus, Get, List, Delete, UpdateNote), `ChunkService` (InsertBatch, ListByDocument, Get, Search, UpdateContent) |
 | [`proto/conversation.proto`](proto/conversation.proto) | `HealthService`, `ConversationService` (Create, List, Get, Rename, Delete, AppendMessage, ListMessages) |
 
 TypeScript types and NestJS decorators are generated into `libs/contracts/src` by `npm run proto:gen` (ts-proto, with the protoc bundled in `grpc-tools`).
