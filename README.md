@@ -7,18 +7,18 @@ The data microservices of the RAG chatbot. A Nest monorepo with two gRPC service
 | [`knowledge-service`](apps/knowledge-service) | 50051 | `rag_knowledge` (pgvector) | documents, chunks, vectors, hybrid search |
 | [`conversation-service`](apps/conversation-service) | 50052 | `rag_conversation` | conversations, messages |
 
-Shared code: [`libs/common`](libs/common/src) (gRPC options, RPC errors, the Redis event bus), [`libs/search`](libs/search/src) (Reciprocal Rank Fusion), [`libs/contracts`](libs/contracts/src) (generated from the protos).
+Shared code: [`libs/common`](libs/common/src) (gRPC options, RPC errors, the Redis event bus), [`libs/search`](libs/search/src) (Reciprocal Rank Fusion). The gRPC contracts come from the [`common-proto`](common-proto) submodule.
 
 ## Contracts
 
-The `.proto` files are owned here; the business layer syncs copies.
+The `.proto` files and the TypeScript generated from them live in [`common-proto`](../common-proto), a git submodule mounted at `common-proto/`. Code imports the generated types as `@app/contracts/<name>` (a tsconfig path to `common-proto/ts`); the services load `common-proto/proto/*.proto` at runtime. This repo runs no protoc.
 
 | Proto | Services |
 |---|---|
-| [`proto/knowledge.proto`](proto/knowledge.proto) | `HealthService`, `DocumentService` (Create, UpdateStatus, Get, List, Delete, UpdateNote), `ChunkService` (InsertBatch, ListByDocument, Get, Search, UpdateContent) |
-| [`proto/conversation.proto`](proto/conversation.proto) | `HealthService`, `ConversationService` (Create, List, Get, Rename, Delete, AppendMessage, ListMessages) |
+| [`knowledge.proto`](common-proto/proto/knowledge.proto) | `HealthService`, `DocumentService` (Create, UpdateStatus, Get, List, Delete, UpdateNote), `ChunkService` (InsertBatch, ListByDocument, Get, Search, UpdateContent) |
+| [`conversation.proto`](common-proto/proto/conversation.proto) | `HealthService`, `ConversationService` (Create, List, Get, Rename, Delete, AppendMessage, ListMessages) |
 
-TypeScript types and NestJS decorators are generated into `libs/contracts/src` by `npm run proto:gen` (ts-proto, with the protoc bundled in `grpc-tools`).
+To change a contract, edit and tag it in `common-proto` (see its README), then bump the submodule here: `cd common-proto && git fetch && git checkout <tag>`, and commit the new pointer.
 
 ## Events (Redis)
 
@@ -67,6 +67,7 @@ Scope: library documents plus the attachments of the given conversation only. Ev
 Postgres and Redis come from `../infra` (`docker compose up -d postgres redis`).
 
 ```
+git -c protocol.file.allow=always submodule update --init   # the contracts; the flag is needed while the URL is a local path
 cp .env.example .env
 npm install
 npm run prisma:generate

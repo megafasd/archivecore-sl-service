@@ -14,7 +14,7 @@ export function grpcServerOptions(
     transport: Transport.GRPC,
     options: {
       package: pkg,
-      protoPath: join(process.cwd(), 'proto', protoFile),
+      protoPath: join(process.cwd(), 'common-proto', 'proto', protoFile),
       url: `0.0.0.0:${port}`,
       loader: { keepCase: false, longs: Number, enums: String, defaults: true },
       // Batches of 1024-dim embeddings exceed the 4 MB default.

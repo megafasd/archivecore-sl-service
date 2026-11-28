@@ -6,7 +6,7 @@ FROM node:24-bookworm-slim AS build
 ARG APP
 WORKDIR /app
 COPY package*.json ./
-# Skip install scripts (protoc download, native watchers); generated gRPC types are committed.
+# Skip install scripts (native watchers). gRPC types come generated from the common-proto submodule.
 RUN npm ci --ignore-scripts
 COPY . .
 RUN npx prisma generate --config apps/${APP}/prisma.config.ts \
@@ -26,7 +26,7 @@ RUN npm ci --omit=dev --ignore-scripts \
  && npm rebuild prisma @prisma/engines \
  && npm cache clean --force
 COPY --from=build /app/dist/apps/${APP} ./dist
-COPY proto ./proto
+COPY common-proto/proto ./common-proto/proto
 COPY apps/${APP}/prisma.config.ts ./apps/${APP}/prisma.config.ts
 COPY apps/${APP}/prisma ./apps/${APP}/prisma
 USER node

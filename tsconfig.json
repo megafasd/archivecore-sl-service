@@ -19,7 +19,7 @@
       "@app/common/*": ["libs/common/src/*"],
       "@app/search": ["libs/search/src"],
       "@app/search/*": ["libs/search/src/*"],
-      "@app/contracts/*": ["libs/contracts/src/*"]
+      "@app/contracts/*": ["common-proto/ts/*"]
     },
     "incremental": false,
     "skipLibCheck": true,

@@ -35,12 +35,6 @@
       "root": "libs/search",
       "entryFile": "index",
       "sourceRoot": "libs/search/src"
-    },
-    "contracts": {
-      "type": "library",
-      "root": "libs/contracts",
-      "entryFile": "index",
-      "sourceRoot": "libs/contracts/src"
     }
   }
 }

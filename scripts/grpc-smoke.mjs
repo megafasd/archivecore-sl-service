@@ -12,7 +12,7 @@ const ollama = process.env.OLLAMA_URL ?? 'http://localhost:11434';
 const embedModel = process.env.EMBED_MODEL ?? 'qwen3-embedding:0.6b';
 
 const load = (file, pkgPath) => {
-  const def = protoLoader.loadSync(join(import.meta.dirname, '..', 'proto', file), {
+  const def = protoLoader.loadSync(join(import.meta.dirname, '..', 'common-proto', 'proto', file), {
     keepCase: false,
     longs: Number,
     enums: String,
