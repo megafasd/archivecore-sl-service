@@ -22,6 +22,7 @@ const STATUSES = [
   'extracting',
   'transcribing',
   'captioning',
+  'analyzing',
   'embedding',
   'ready',
   'failed',
