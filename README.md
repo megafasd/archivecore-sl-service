@@ -1,82 +1,120 @@
-# service-layer
+# rag-sl-service (service layer)
 
-The data microservices of the RAG chatbot. A Nest monorepo with two gRPC services; each owns its own PostgreSQL database through **Prisma**. Neither makes AI calls: embeddings arrive already computed from the business layer.
+The data service of the RAG chatbot. It is one NestJS app serving gRPC, and it reads and writes one PostgreSQL database (with pgvector) through **Prisma**. It makes no AI calls: embeddings arrive already computed from the business layer.
 
-| App | Port | Database | Owns |
+It does **not** own the database schema. Tables, indexes and extensions are defined and migrated in [`rag-db-schema`](../rag-db-schema) (Liquibase), as the reference project's database is in `reference-db-schema`. This repo only introspects the schema and generates the Prisma client.
+
+The structure and naming follow a reference service-layer layout (`reference-sl-service`).
+
+| Domain | Postgres schema | gRPC services (package) | Owns |
 |---|---|---|---|
-| [`knowledge-service`](apps/knowledge-service) | 50051 | `rag_knowledge` (pgvector) | documents, chunks, vectors, hybrid search |
-| [`conversation-service`](apps/conversation-service) | 50052 | `rag_conversation` | conversations, messages |
+| knowledge | `knowledge` | `DocumentService`, `ChunkService` (`knowledge_service_api`) | documents, chunks, vectors, hybrid search |
+| conversation | `conversation` | `ConversationService`, `MessageService` (`conversation_service_api`) | conversations, messages |
+| health | (none) | `HealthCheckService` (`healthcheck`) | SERVING when the database and pgvector answer |
 
-Shared code: [`libs/common`](libs/common/src) (gRPC options, RPC errors, the Redis event bus), [`libs/search`](libs/search/src) (Reciprocal Rank Fusion). The gRPC contracts come from the [`common-proto`](common-proto) submodule.
+One gRPC server listens on `GRPC_URL` (default `0.0.0.0:50051`). There is no HTTP server.
+
+## Layout
+
+```
+prisma/schema.prisma                 # introspected from the database (prisma db pull); models = table names
+prisma/migrations/migration_lock.toml  # lock file only: migrations live in rag-db-schema
+prisma.config.ts
+src/generated/prisma/                # generated client, not committed
+src/app/
+  main.ts, tracing.ts, app.module.ts
+  common/                            # cross-cutting: bootstrap, configs, constants, base controller, Prisma, event bus
+  common-proto/                      # git submodule: proto/ + generated messages/
+  modules/
+    health/
+    knowledge-domain/{document,chunk}/
+    conversation-domain/{conversation,message}/
+test/                                # e2e (jest-e2e.json)
+```
+
+Every entity module has the same shape:
+
+```
+<entity>/
+  <entity>.module.ts                 # { provide: I<Entity>Service, useClass: <Entity>Service } etc.
+  domain/
+    controllers/<entity>.grpc.controller.ts   # @<Entity>ServiceControllerMethods(), extends BaseGrpcController
+    services/<entity>.service.ts(+.spec.ts)   # extends I<Entity>Service; business rules, NOT_FOUND, events
+    repositories/<entity>.repository.ts       # extends I<Entity>Repository; Prisma, private toEntity()
+    interfaces/<entity>-{service,repository}.interface.ts   # abstract classes used as DI tokens
+    dto/{create,get,list,update,delete}-<entity>.dto.ts     # class-validator
+```
+
+### Conventions
+
+- **Request flow:** the controller validates each request into its DTO (`validateAndTransform`), then the service applies business rules, then the repository does data access.
+- **Method names:** controller methods are lowerCamel RPC names (`createDocument`); service and repository methods are PascalCase RPC names (`CreateDocument`).
+- **List RPCs** take `page` and `limit`, where `limit` is at most 100 and 0 means 100. They return `{ count, items, page, limit }`.
+- **Imports** are absolute from the repo root (`src/app/...`, via `baseUrl`/`paths`) across modules, and relative inside a module.
 
 ## Contracts
 
-The `.proto` files and the TypeScript generated from them live in [`common-proto`](../common-proto), a git submodule mounted at `common-proto/`. Code imports the generated types as `@app/contracts/<name>` (a tsconfig path to `common-proto/ts`); the services load `common-proto/proto/*.proto` at runtime. This repo runs no protoc.
+The `.proto` files and the TypeScript generated from them live in [`common-proto`](../common-proto), a git submodule mounted at `src/app/common-proto/`. Code imports generated types from `src/app/common-proto/messages/<domain_x>/<entity>/<entity>_service`. The server loads each domain's aggregator proto (`proto/<domain_x>/<domain>_service.proto`), which nest-cli copies into `dist`. This repo runs no protoc.
 
-| Proto | Services |
-|---|---|
-| [`knowledge.proto`](common-proto/proto/knowledge.proto) | `HealthService`, `DocumentService` (Create, UpdateStatus, Get, List, Delete, UpdateNote), `ChunkService` (InsertBatch, ListByDocument, Get, Search, UpdateContent) |
-| [`conversation.proto`](common-proto/proto/conversation.proto) | `HealthService`, `ConversationService` (Create, List, Get, Rename, Delete, AppendMessage, ListMessages) |
-
-To change a contract, edit and tag it in `common-proto` (see its README), then bump the submodule here: `cd common-proto && git fetch && git checkout <tag>`, and commit the new pointer.
+To change a contract, edit and tag it in `common-proto` (see its README). Then bump the submodule here: `cd src/app/common-proto && git fetch && git checkout <tag>`, and commit the new pointer.
 
 ## Events (Redis)
 
 | Event | Published by | Consumed by |
 |---|---|---|
-| `conversation.deleted` | conversation-service, on Delete | knowledge-service deletes that chat's attachments |
-| `document.deleted` | knowledge-service, on every document deletion | business layer: removes files, cancels ingestion |
+| `conversation.deleted` | `ConversationService.DeleteConversation` | knowledge domain: deletes that chat's attachments |
+| `document.deleted` | every document deletion | business layer: removes files, cancels ingestion |
 
-There is no foreign key across the two databases; `documents.conversation_id` is kept consistent by `conversation.deleted`.
+There is no foreign key between the two schemas. `knowledge.document.conversation_id` is kept consistent by `conversation.deleted`.
 
 ## Prisma
 
-Each service has its own schema, migrations and generated client:
+The client connects through the `pg` driver adapter (`@prisma/adapter-pg`). It is generated into `src/generated/prisma` and imported as `src/generated/prisma/client`.
+
+**Schema changes** are made in `rag-db-schema`. Add a numbered SQL file there and apply it, then come back here:
 
 ```
-apps/<service>/prisma/schema.prisma
-apps/<service>/prisma/migrations/
-apps/<service>/prisma.config.ts        # datasource URL from env
-apps/<service>/src/generated/prisma/   # generated, not committed
+npm run prisma:pull        # rewrites prisma/schema.prisma from DATABASE_URL (keeps the /// field docs)
+npm run prisma:generate    # regenerates src/generated/prisma
 ```
 
-The client connects through the `pg` driver adapter (`@prisma/adapter-pg`).
+Commit the pulled `schema.prisma` unchanged, so pulling again is a no-op. Never run `prisma migrate` here: `prisma/migrations` holds only the lock file.
 
-**pgvector.** Prisma has no vector type, so in [the knowledge schema](apps/knowledge-service/prisma/schema.prisma) `embedding` and `tsv` are `Unsupported(...)` columns, and [the migration](apps/knowledge-service/prisma/migrations/20261128100729_init/migration.sql) was generated with `prisma migrate dev --create-only` and then edited by hand to add:
-- the `vector` extension
-- the generated `tsv` column (`to_tsvector('english', content)`)
-- the HNSW index (`vector_cosine_ops`) and the GIN index
-- the CHECK constraints
+**pgvector:** Prisma has no vector type, so `chunk.embedding` and `chunk.tsv` are `Unsupported(...)` columns. Introspection shows the embedding as `vector` without its dimension; the real column is `vector(1024)` in rag-db-schema. The CHECK constraints are not visible to Prisma either.
 
-CRUD uses the Prisma client. Everything that touches vectors or full-text is parameterised raw SQL through the same client ([`chunks.repository.ts`](apps/knowledge-service/src/chunks.repository.ts)). Search runs in an interactive transaction so `SET LOCAL hnsw.iterative_scan` applies to it alone.
-
-Containers run `prisma migrate deploy` on start. `prisma migrate dev` will report drift for the hand-written objects; that is expected.
+CRUD uses the Prisma client. Everything that touches vectors or full text is parameterised raw SQL through the same client, in [`chunk.repository.ts`](src/app/modules/knowledge-domain/chunk/domain/repositories/chunk.repository.ts). Search runs in an interactive transaction, so `SET LOCAL hnsw.iterative_scan` applies to that search alone.
 
 ## Hybrid search
 
-`ChunkService.Search`:
+`ChunkService.SearchChunks` works in three steps:
 
-1. **Vector candidates**: nearest chunks by cosine distance (`<=>`) through the HNSW index, with `hnsw.iterative_scan` so the scope filter does not starve results.
-2. **Full-text candidates**: the query's lexemes OR-ed together and ranked with `ts_rank_cd`.
-3. **Reciprocal Rank Fusion** of both lists ([rrf.ts](libs/search/src/rrf.ts)): `score = Σ 1 / (60 + rank)`.
+1. **Vector candidates:** the nearest chunks by cosine distance (`<=>`) through the HNSW index. `hnsw.iterative_scan` is set so the scope filter does not starve the results.
+2. **Full-text candidates:** the query's lexemes are OR-ed together and ranked with `ts_rank_cd`.
+3. **Reciprocal Rank Fusion** of both lists ([rrf.util.ts](src/app/modules/knowledge-domain/chunk/domain/utils/rrf.util.ts)): `score = Σ 1 / (60 + rank)`.
 
-Scope: library documents plus the attachments of the given conversation only. Every hit returns its cosine similarity so the caller can drop weak matches.
+The scope is library documents plus the attachments of the given conversation only. Every hit returns its cosine similarity, so the caller can drop weak matches.
 
 ## Run locally
 
-Postgres and Redis come from `../infra` (`docker compose up -d postgres redis`).
+Postgres and Redis come from `../infra`. Start them and apply the schema:
+
+```
+docker compose -f ../infra/docker-compose.yml up -d postgres redis
+docker compose -f ../infra/docker-compose.yml run --rm db-schema   # Liquibase update from ../rag-db-schema
+```
+
+Then:
 
 ```
 git -c protocol.file.allow=always submodule update --init   # the contracts; the flag is needed while the URL is a local path
 cp .env.example .env
 npm install
 npm run prisma:generate
-npm run prisma:deploy          # needs the rag_knowledge and rag_conversation databases
 npm run build
-npm run start:knowledge        # and, in another shell:
-npm run start:conversation
-npm test                       # unit tests (RRF)
+npm run start:prod             # or: npm run start:dev
+npm test                       # unit tests
+npm run test:e2e               # boots the app and calls the gRPC health check (needs Postgres + Redis)
 npm run smoke                  # end-to-end gRPC checks; needs Ollama for embeddings
 ```
 
-Docker: one image per service, `docker build --build-arg APP=knowledge-service .`
+To build the Docker image: `docker build .`

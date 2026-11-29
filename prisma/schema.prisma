@@ -1,0 +1,88 @@
+generator client {
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  previewFeatures = ["postgresqlExtensions"]
+  moduleFormat    = "cjs"
+}
+
+datasource db {
+  provider   = "postgresql"
+  extensions = [vector]
+  schemas    = ["conversation", "knowledge"]
+}
+
+model document {
+  id              String   @id @default(uuid()) @db.Uuid
+  filename        String
+  mime            String
+  /// text | audio | video
+  modality        String
+  /// library | conversation
+  scope           String
+  /// A conversation.conversation id; no foreign key across domains.
+  conversation_id String?  @db.Uuid
+  status          String   @default("queued")
+  error           String   @default("")
+  duration_ms     BigInt?
+  size_bytes      BigInt   @default(0)
+  created_at      DateTime @default(now()) @db.Timestamptz(6)
+  /// What the user knows about the file (artist, speaker, corrections); shown to the chat model.
+  note            String   @default("")
+  chunk           chunk[]
+
+  @@index([conversation_id], map: "idx_document_conversation_id")
+  @@schema("knowledge")
+}
+
+model chunk {
+  /// Defaulted in the database because chunks are inserted with raw SQL.
+  id          String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  document_id String                   @db.Uuid
+  chunk_index Int
+  content     String
+  token_count Int
+  start_ms    BigInt?
+  end_ms      BigInt?
+  frame_path  String?
+  /// True once the user has corrected this chunk's text.
+  edited      Boolean                  @default(false)
+  embedding   Unsupported("vector")
+  /// GENERATED ALWAYS AS (to_tsvector('english', content)) STORED; defined in rag-db-schema.
+  tsv         Unsupported("tsvector")? @default(dbgenerated("to_tsvector('english'::regconfig, content)"))
+  document    document                 @relation(fields: [document_id], references: [id], onDelete: Cascade)
+
+  @@unique([document_id, chunk_index], map: "uq_chunk_document_id_chunk_index")
+  @@index([embedding], map: "idx_chunk_embedding_hnsw")
+  @@index([tsv], map: "idx_chunk_tsv_gin", type: Gin)
+  @@schema("knowledge")
+}
+
+model conversation {
+  id         String    @id @default(uuid()) @db.Uuid
+  title      String
+  created_at DateTime  @default(now()) @db.Timestamptz(6)
+  message    message[]
+
+  @@schema("conversation")
+}
+
+model message {
+  id                String       @id @default(uuid()) @db.Uuid
+  conversation_id   String       @db.Uuid
+  /// user | assistant
+  role              String
+  content           String
+  /// Citations of an assistant answer; opaque to this service.
+  citations         Json         @default("[]")
+  prompt_tokens     Int          @default(0)
+  completion_tokens Int          @default(0)
+  /// Files sent with a user message: [{documentId, filename, modality}]; opaque to this service.
+  attachments       Json         @default("[]")
+  created_at        DateTime     @default(now()) @db.Timestamptz(6)
+  conversation      conversation @relation(fields: [conversation_id], references: [id], onDelete: Cascade)
+
+  @@index([conversation_id, created_at], map: "idx_message_conversation_created")
+  @@schema("conversation")
+}
+
+

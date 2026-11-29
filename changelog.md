@@ -1,0 +1,66 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [1.1.0] - 2026-11-29
+
+### Summary
+The database schema moved to the new `rag-db-schema` repo (Liquibase), as the reference project's lives in `reference-db-schema`. This service only introspects it.
+
+### Added
+- **`npm run prisma:pull`:** introspects the database into `prisma/schema.prisma`.
+
+### Changed
+- **`prisma/schema.prisma`:** now exactly what `prisma db pull` produces, so a re-pull is a no-op.
+- **Docker image:** no longer runs migrations on start, and no longer needs openssl or the Prisma schema engine.
+
+### Fixed
+N/A
+
+### Deprecated
+N/A
+
+### Removed
+- **Migrations:** `prisma/migrations/20261129000000_init` and `npm run prisma:deploy`. `prisma/migrations` keeps only `migration_lock.toml`.
+
+### Security
+N/A
+
+## [1.0.0] - 2026-11-29
+
+### Summary
+The structure and naming now follow a reference service-layer layout. `knowledge-service` and `conversation-service` are merged into one app with one database.
+
+### Added
+- **DTOs:** class-validator DTOs for every RPC, applied through `BaseGrpcController.validateAndTransform`.
+- **DI tokens:** abstract classes `I<Entity>Service` / `I<Entity>Repository` with `{ provide, useClass }` bindings.
+- **Paging:** paged list RPCs (`page`, `limit` ≤ 100, `count`).
+- **Health:** the standard `healthcheck.HealthCheckService`.
+- **Tests:** unit tests for every service, and a gRPC health e2e test in `test/`.
+
+### Changed
+- **Layout:**
+  - `src/app/main.ts`
+  - `src/app/common/`
+  - `src/app/modules/<domain>-domain/<entity>/domain/{controllers,services,repositories,interfaces,dto}/`
+- **Submodule:** `common-proto` moved to `src/app/common-proto`, and the contracts are on v2.0.0 (per-entity protos, `<domain>_service_api` packages, `Create/Get/List/Update/Delete<Entity>` RPCs).
+- **Database:** one database with the Postgres schemas `knowledge` and `conversation`, replacing `rag_knowledge` and `rag_conversation`. There is a single `prisma/schema.prisma` with snake_case models named after their tables, plus a new baseline migration.
+- **Build:**
+  - one gRPC server on `GRPC_URL`
+  - imports use `src/...`
+  - nest builds with swc
+  - `start:prod` runs `node dist/app/main`
+
+### Fixed
+N/A
+
+### Deprecated
+N/A
+
+### Removed
+- **Monorepo layout:** `apps/` and `libs/`, and the `@app/*` path aliases.
+- **Old env vars:** `KNOWLEDGE_*` and `CONVERSATION_*` (`DATABASE_URL` and `GRPC_URL` replace them).
+
+### Security
+N/A

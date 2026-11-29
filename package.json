@@ -1,35 +1,40 @@
 {
-  "name": "service-layer",
+  "name": "rag-sl-service",
   "version": "0.0.1",
-  "description": "",
+  "description": "Service layer of the RAG chatbot: documents, chunks, hybrid search, conversations and messages over gRPC (Prisma + pgvector).",
   "author": "",
   "private": true,
   "license": "UNLICENSED",
   "scripts": {
     "prebuild": "node scripts/check-submodule.mjs",
-    "build": "nest build knowledge-service && nest build conversation-service",
-    "format": "prettier --write \"apps/**/*.ts\" \"libs/**/*.ts\"",
-    "lint": "eslint \"{apps,libs}/**/*.ts\" --fix",
+    "build": "nest build",
+    "typecheck": "tsc --noEmit -p tsconfig.build.json",
+    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
+    "start": "nest start",
+    "start:dev": "nest start --watch",
+    "start:debug": "nest start --debug --watch",
+    "start:prod": "node dist/app/main",
+    "lint": "eslint \"{src,test}/**/*.ts\" --fix",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
+    "test:e2e": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config ./test/jest-e2e.json --forceExit",
     "smoke": "node scripts/grpc-smoke.mjs",
-    "start:knowledge": "node dist/apps/knowledge-service/apps/knowledge-service/src/main.js",
-    "start:conversation": "node dist/apps/conversation-service/apps/conversation-service/src/main.js",
-    "prisma:generate": "prisma generate --config apps/knowledge-service/prisma.config.ts && prisma generate --config apps/conversation-service/prisma.config.ts",
-    "prisma:deploy": "prisma migrate deploy --config apps/knowledge-service/prisma.config.ts && prisma migrate deploy --config apps/conversation-service/prisma.config.ts"
+    "prisma:generate": "prisma generate",
+    "prisma:pull": "prisma db pull"
   },
   "dependencies": {
     "@grpc/grpc-js": "^1.14.7",
     "@grpc/proto-loader": "^0.8.1",
     "@nestjs/common": "^11.0.1",
-    "@nestjs/config": "^4.0.4",
     "@nestjs/core": "^11.0.1",
     "@nestjs/microservices": "^11.2.12",
     "@nestjs/platform-express": "^11.0.1",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.15.1",
     "dotenv": "^18.0.10",
     "ioredis": "^6.1.0",
     "pg": "^8.23.1",
@@ -43,6 +48,8 @@
     "@nestjs/cli": "^11.0.0",
     "@nestjs/schematics": "^11.0.0",
     "@nestjs/testing": "^11.0.1",
+    "@swc/cli": "^0.8.2",
+    "@swc/core": "^1.16.22",
     "@types/express": "^5.0.0",
     "@types/jest": "^30.0.0",
     "@types/node": "^22.10.7",
@@ -69,24 +76,24 @@
       "json",
       "ts"
     ],
-    "rootDir": ".",
+    "rootDir": "src",
     "testRegex": ".*\\.spec\\.ts$",
     "transform": {
       "^.+\\.(t|j)s$": "ts-jest"
     },
     "collectCoverageFrom": [
-      "**/*.(t|j)s"
+      "**/*.(t|j)s",
+      "!generated/**",
+      "!app/common-proto/**",
+      "!**/*.module.ts",
+      "!app/main.ts",
+      "!app/tracing.ts"
     ],
-    "coverageDirectory": "./coverage",
+    "coverageDirectory": "../coverage",
     "testEnvironment": "node",
-    "roots": [
-      "<rootDir>/apps/",
-      "<rootDir>/libs/"
-    ],
     "moduleNameMapper": {
-      "^@app/common(|/.*)$": "<rootDir>/libs/common/src/$1",
-      "^@app/search(|/.*)$": "<rootDir>/libs/search/src/$1",
-      "^@app/contracts/(.*)$": "<rootDir>/common-proto/ts/$1"
+      "^src/(.*)$": "<rootDir>/$1",
+      "^(\\.{1,2}/.*)\\.js$": "$1"
     }
   }
 }

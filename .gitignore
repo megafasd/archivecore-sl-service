@@ -3,4 +3,5 @@ dist/
 coverage/
 .env
 *.log
-apps/*/src/generated/
+src/generated/
+test-results/

@@ -1,2 +1,2 @@
-apps/*/src/generated/
-common-proto/
+src/generated/
+src/app/common-proto/

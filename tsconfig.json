@@ -15,11 +15,7 @@
     "outDir": "./dist",
     "baseUrl": "./",
     "paths": {
-      "@app/common": ["libs/common/src"],
-      "@app/common/*": ["libs/common/src/*"],
-      "@app/search": ["libs/search/src"],
-      "@app/search/*": ["libs/search/src/*"],
-      "@app/contracts/*": ["common-proto/ts/*"]
+      "src/*": ["src/*"]
     },
     "incremental": false,
     "skipLibCheck": true,
@@ -27,6 +23,7 @@
     "forceConsistentCasingInFileNames": true,
     "noImplicitAny": true,
     "strictBindCallApply": true,
-    "noFallthroughCasesInSwitch": true
+    "noFallthroughCasesInSwitch": true,
+    "strictPropertyInitialization": false
   }
 }

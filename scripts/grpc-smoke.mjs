@@ -1,40 +1,43 @@
-// End-to-end smoke test of both data services (gRPC + the Redis event between them).
+// End-to-end smoke test of the service layer over gRPC, including the Redis
+// event between the conversation and knowledge domains.
 // Embeddings come from Ollama so the search results are meaningful.
-//   node scripts/grpc-smoke.mjs [knowledge host:port] [conversation host:port]
+//   node scripts/grpc-smoke.mjs [host:port]
 import grpc from '@grpc/grpc-js';
 import protoLoader from '@grpc/proto-loader';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 
-const knowledgeAt = process.argv[2] ?? 'localhost:50051';
-const conversationAt = process.argv[3] ?? 'localhost:50052';
+const target = process.argv[2] ?? 'localhost:50051';
 const ollama = process.env.OLLAMA_URL ?? 'http://localhost:11434';
 const embedModel = process.env.EMBED_MODEL ?? 'qwen3-embedding:0.6b';
 
-const load = (file, pkgPath) => {
-  const def = protoLoader.loadSync(join(import.meta.dirname, '..', 'common-proto', 'proto', file), {
+const protoRoot = join(import.meta.dirname, '..', 'src', 'app', 'common-proto', 'proto');
+const load = (file, pkg) => {
+  const def = protoLoader.loadSync(join(protoRoot, file), {
     keepCase: false,
     longs: Number,
     enums: String,
     defaults: true,
+    includeDirs: [protoRoot],
   });
-  return pkgPath.split('.').reduce((o, k) => o[k], grpc.loadPackageDefinition(def));
+  return grpc.loadPackageDefinition(def)[pkg];
 };
-const knowledge = load('knowledge.proto', 'rag.knowledge.v1');
-const conversation = load('conversation.proto', 'rag.conversation.v1');
+const healthPkg = load('health/grpc-health-check.proto', 'healthcheck');
+const knowledge = load('domain_knowledge/knowledge_service.proto', 'knowledge_service_api');
+const conversation = load('domain_conversation/conversation_service.proto', 'conversation_service_api');
 
-const client = (pkg, name, target) => {
+const client = (pkg, name) => {
   const c = new pkg[name](target, grpc.credentials.createInsecure());
   return new Proxy(c, {
     get: (t, m) => (req) =>
       new Promise((res, rej) => t[m](req, (err, out) => (err ? rej(err) : res(out)))),
   });
 };
-const health = client(knowledge, 'HealthService', knowledgeAt);
-const docs = client(knowledge, 'DocumentService', knowledgeAt);
-const chunks = client(knowledge, 'ChunkService', knowledgeAt);
-const convHealth = client(conversation, 'HealthService', conversationAt);
-const convs = client(conversation, 'ConversationService', conversationAt);
+const health = client(healthPkg, 'HealthCheckService');
+const docs = client(knowledge, 'DocumentService');
+const chunks = client(knowledge, 'ChunkService');
+const convs = client(conversation, 'ConversationService');
+const msgs = client(conversation, 'MessageService');
 
 /** Events are asynchronous: retry an assertion for a few seconds. */
 async function eventually(check, what) {
@@ -56,20 +59,19 @@ async function embed(texts) {
   return (await r.json()).embeddings;
 }
 
-const h = await health.check({});
-console.log('knowledge health', h);
-assert.equal(h.database, true);
-assert.equal((await convHealth.check({})).database, true);
+const h = await health.check({ service: '' });
+console.log('health', h);
+assert.equal(h.status, 'SERVING');
 
-const conv = await convs.create({ title: 'smoke' });
-const lib = await docs.create({
+const { conversation: conv } = await convs.createConversation({ title: 'smoke' });
+const { document: lib } = await docs.createDocument({
   filename: 'facts.txt',
   mime: 'text/plain',
   modality: 'text',
   scope: 'library',
   sizeBytes: 10,
 });
-const att = await docs.create({
+const { document: att } = await docs.createDocument({
   filename: 'secret.txt',
   mime: 'text/plain',
   modality: 'text',
@@ -86,7 +88,7 @@ const libTexts = [
 const attTexts = ['The project codename for the Q3 launch is BLUE HERON.'];
 const [libVecs, attVecs] = [await embed(libTexts), await embed(attTexts)];
 
-const ins = await chunks.insertBatch({
+const ins = await chunks.createChunks({
   documentId: lib.id,
   chunks: libTexts.map((content, i) => ({
     chunkIndex: i,
@@ -97,8 +99,8 @@ const ins = await chunks.insertBatch({
     embedding: libVecs[i],
   })),
 });
-assert.equal(ins.inserted, 3);
-await chunks.insertBatch({
+assert.equal(ins.count, 3);
+await chunks.createChunks({
   documentId: att.id,
   chunks: [
     {
@@ -113,25 +115,32 @@ await chunks.insertBatch({
   ],
 });
 for (const d of [lib, att])
-  await docs.updateStatus({
+  await docs.updateDocumentStatus({
     id: d.id,
     status: 'ready',
     error: '',
     durationMs: 0,
   });
 
-const listed = await chunks.listByDocument({ id: att.id });
+const listed = await chunks.listChunks({ documentId: att.id });
 console.log('chunk', {
-  ...listed.chunks[0],
-  embeddingPreview: listed.chunks[0].embeddingPreview.slice(0, 3),
+  ...listed.items[0],
+  embeddingPreview: listed.items[0].embeddingPreview.slice(0, 3),
 });
-assert.equal(listed.chunks[0].embeddingDim, 1024);
-assert.equal(listed.chunks[0].startMs, 1500);
+assert.equal(listed.count, 1);
+assert.equal(listed.items[0].embeddingDim, 1024);
+assert.equal(listed.items[0].startMs, 1500);
+
+// Paging: limit above 100 is rejected, and pages split the list.
+await assert.rejects(chunks.listChunks({ documentId: lib.id, limit: 101 }), /limit/);
+const page2 = await chunks.listChunks({ documentId: lib.id, page: 2, limit: 2 });
+assert.deepEqual([page2.count, page2.items.length, page2.items[0].chunkIndex], [3, 1, 2]);
+console.log('paging: ok');
 
 const search = async (q, conversationId = '') => {
   const [vec] = await embed([q]);
   return (
-    await chunks.search({
+    await chunks.searchChunks({
       embedding: vec,
       queryText: q,
       conversationId,
@@ -159,10 +168,10 @@ hits = await search('What is the codename of the launch?', conv.id);
 assert.equal(hits[0].filename, 'secret.txt');
 console.log('attachment visible only inside its conversation: ok');
 
-// document_ids narrows a search to the given files, even when another file matches better.
+// documentIds narrows a search to the given files, even when another file matches better.
 {
   const [vec] = await embed(['What is the codename of the launch?']);
-  const { hits: onlyLib } = await chunks.search({
+  const { hits: onlyLib } = await chunks.searchChunks({
     embedding: vec,
     queryText: 'codename launch',
     conversationId: conv.id,
@@ -172,20 +181,20 @@ console.log('attachment visible only inside its conversation: ok');
   assert.ok(onlyLib.length > 0, 'restricted search returned nothing');
   assert.ok(onlyLib.every((x) => x.chunk.documentId === lib.id), 'restricted search left its documents');
   await assert.rejects(
-    chunks.search({ embedding: vec, queryText: '', conversationId: '', topK: 3, documentIds: ['not-a-uuid'] }),
-    /document_ids/,
+    chunks.searchChunks({ embedding: vec, queryText: '', conversationId: '', topK: 3, documentIds: ['not-a-uuid'] }),
+    /documentIds/,
   );
-  console.log('document_ids narrows the search: ok');
+  console.log('documentIds narrows the search: ok');
 }
 
-const other = await convs.create({ title: 'other' });
+const { conversation: other } = await convs.createConversation({ title: 'other' });
 hits = await search('What is the codename of the launch?', other.id);
 assert.ok(
   !hits.some((x) => x.filename === 'secret.txt'),
   'attachment leaked into another conversation',
 );
 
-await convs.appendMessage({
+await msgs.createMessage({
   conversationId: conv.id,
   role: 'user',
   content: 'hi',
@@ -193,7 +202,7 @@ await convs.appendMessage({
   promptTokens: 0,
   completionTokens: 0,
 });
-await convs.appendMessage({
+await msgs.createMessage({
   conversationId: conv.id,
   role: 'assistant',
   content: 'hello',
@@ -201,16 +210,16 @@ await convs.appendMessage({
   promptTokens: 42,
   completionTokens: 7,
 });
-const msgs = await convs.listMessages({ id: conv.id });
-assert.equal(msgs.messages.length, 2);
-assert.equal(msgs.messages[1].promptTokens, 42);
+const listedMsgs = await msgs.listMessages({ conversationId: conv.id });
+assert.equal(listedMsgs.items.length, 2);
+assert.equal(listedMsgs.items[1].promptTokens, 42);
 
 await assert.rejects(
-  docs.get({ id: '00000000-0000-0000-0000-000000000000' }),
+  docs.getDocument({ id: '00000000-0000-0000-0000-000000000000' }),
   /NOT_FOUND|not found/,
 );
 await assert.rejects(
-  chunks.search({
+  chunks.searchChunks({
     embedding: [1, 2],
     queryText: '',
     conversationId: '',
@@ -219,15 +228,15 @@ await assert.rejects(
   /dimensions/,
 );
 
-// Deleting a conversation removes its messages (same database) and, through the
-// conversation.deleted event, its attachments in knowledge-service (other database).
-await convs.delete({ id: conv.id });
-await convs.delete({ id: other.id });
-await assert.rejects(convs.listMessages({ id: conv.id }), /not found/);
+// Deleting a conversation removes its messages (same schema) and, through the
+// conversation.deleted event, its attachments in the knowledge domain.
+await convs.deleteConversation({ id: conv.id });
+await convs.deleteConversation({ id: other.id });
+await assert.rejects(msgs.listMessages({ conversationId: conv.id }), /not found/);
 await eventually(
-  () => assert.rejects(docs.get({ id: att.id }), /not found/),
+  () => assert.rejects(docs.getDocument({ id: att.id }), /not found/),
   'attachment removed by conversation.deleted',
 );
-console.log('conversation.deleted removed the attachment in the other service: ok');
-await docs.delete({ id: lib.id });
+console.log('conversation.deleted removed the attachment in the knowledge domain: ok');
+await docs.deleteDocument({ id: lib.id });
 console.log('all checks passed');
