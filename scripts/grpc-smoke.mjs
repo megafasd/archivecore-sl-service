@@ -210,7 +210,13 @@ await assert.rejects(
   chunks.deleteChunkOverride({ id: ov.id, conversationId: other.id }),
   /not found/,
 );
-console.log('chunk overrides are per conversation: ok');
+// Wording that is not in the chunk would never change anything: refused, nothing stored.
+await assert.rejects(
+  chunks.createChunkOverride({ chunkId: libChunk.id, conversationId: conv.id, before: 'zzz not in this chunk', after: 'x' }),
+  /wording is not in chunk/,
+);
+assert.equal((await chunks.listChunkOverrides({ conversationId: conv.id })).items.length, 1);
+console.log('chunk overrides are per conversation and must match the chunk: ok');
 
 // Compare-and-set: a stale expectedContent is refused and the chunk is unchanged.
 const [libVec0] = await embed([libChunk.content]);

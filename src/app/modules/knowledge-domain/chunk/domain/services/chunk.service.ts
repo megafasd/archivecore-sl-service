@@ -91,14 +91,16 @@ export class ChunkService extends IChunkService {
   async CreateChunkOverride(
     payload: CreateChunkOverrideRequest,
   ): Promise<ChunkOverrideResponse> {
-    const override = await this.chunkRepository.CreateOverride(
+    const result = await this.chunkRepository.CreateOverride(
       payload.chunkId,
       payload.conversationId,
       payload.before,
       payload.after ?? '',
     );
-    if (!override) throw notFound('chunk', payload.chunkId);
-    return { override };
+    if (result.conflict)
+      throw conflict(`This wording is not in chunk ${payload.chunkId}.`);
+    if (!result.override) throw notFound('chunk', payload.chunkId);
+    return { override: result.override };
   }
 
   async ListChunkOverrides(

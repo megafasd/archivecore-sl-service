@@ -10,6 +10,7 @@ import { PrismaService } from 'src/app/common/services/prisma.service';
 import {
   ChunkSearchParams,
   IChunkRepository,
+  CreateOverrideResult,
   UpdateChunkResult,
 } from '../interfaces/chunk-repository.interface';
 import { reciprocalRankFusion } from '../utils/rrf.util';
@@ -163,17 +164,22 @@ export class ChunkRepository extends IChunkRepository {
     conversationId: string,
     before: string,
     after: string,
-  ): Promise<ChunkOverride | null> {
+  ): Promise<CreateOverrideResult> {
+    // An override is applied by exact replacement, so wording that is not in
+    // the chunk would be stored but never change anything.
     const rows = await this.prisma.$queryRawUnsafe<OverrideRow[]>(
       `INSERT INTO knowledge.chunk_override (chunk_id, conversation_id, before, after)
-       SELECT c.id, $2::uuid, $3, $4 FROM knowledge.chunk c WHERE c.id = $1::uuid
+       SELECT c.id, $2::uuid, $3, $4 FROM knowledge.chunk c
+       WHERE c.id = $1::uuid AND strpos(c.content, $3) > 0
        RETURNING ${OVERRIDE_COLUMNS}`,
       chunkId,
       conversationId,
       before,
       after,
     );
-    return rows[0] ? toOverride(rows[0]) : null;
+    if (rows[0]) return { override: toOverride(rows[0]), conflict: false };
+    // Nothing stored: either the chunk is gone or the wording is not in it.
+    return { override: null, conflict: !!(await this.GetChunk(chunkId)) };
   }
 
   async ListOverrides(

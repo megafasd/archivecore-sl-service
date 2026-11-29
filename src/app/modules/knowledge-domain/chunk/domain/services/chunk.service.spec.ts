@@ -177,7 +177,7 @@ describe('ChunkService', () => {
     };
 
     it('creates one, or throws NOT_FOUND for a missing chunk', async () => {
-      repo.CreateOverride.mockResolvedValueOnce(override);
+      repo.CreateOverride.mockResolvedValueOnce({ override, conflict: false });
       await expect(
         service.CreateChunkOverride({
           chunkId: ID,
@@ -187,7 +187,10 @@ describe('ChunkService', () => {
         }),
       ).resolves.toEqual({ override });
 
-      repo.CreateOverride.mockResolvedValueOnce(null);
+      repo.CreateOverride.mockResolvedValueOnce({
+        override: null,
+        conflict: false,
+      });
       await expect(
         service.CreateChunkOverride({
           chunkId: ID,
@@ -196,6 +199,21 @@ describe('ChunkService', () => {
           after: 'b',
         }),
       ).rejects.toThrow(/not found/);
+    });
+
+    it('throws a conflict when the wording is not in the chunk', async () => {
+      repo.CreateOverride.mockResolvedValueOnce({
+        override: null,
+        conflict: true,
+      });
+      await expect(
+        service.CreateChunkOverride({
+          chunkId: ID,
+          conversationId: CONV,
+          before: 'words not in it',
+          after: 'b',
+        }),
+      ).rejects.toThrow(/wording is not in chunk/);
     });
 
     it('lists the overrides of a conversation, optionally for given chunks', async () => {

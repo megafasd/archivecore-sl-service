@@ -3,6 +3,29 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.3.1] - 2026-11-29
+
+### Summary
+A chunk override must match the chunk.
+
+### Added
+N/A
+
+### Changed
+N/A
+
+### Fixed
+- **`CreateChunkOverride`** stored an override whose `before` did not occur in the chunk, which then changed nothing. The wording is now checked in the same statement as the insert; when it is missing the call fails with `ABORTED` ("This wording is not in chunk …"), and `NOT_FOUND` still means the chunk does not exist. The smoke test covers it.
+
+### Deprecated
+N/A
+
+### Removed
+N/A
+
+### Security
+N/A
+
 ## [1.3.0] - 2026-11-29
 
 ### Summary

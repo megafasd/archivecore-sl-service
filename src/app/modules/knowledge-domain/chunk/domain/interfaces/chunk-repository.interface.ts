@@ -23,6 +23,12 @@ export interface UpdateChunkResult {
   conflict: boolean;
 }
 
+export interface CreateOverrideResult {
+  override: ChunkOverride | null;
+  /** The chunk exists but `before` does not occur in its content. */
+  conflict: boolean;
+}
+
 export abstract class IChunkRepository {
   /** Replaces the document's chunks; returns how many were stored. */
   abstract CreateChunks(
@@ -53,13 +59,16 @@ export abstract class IChunkRepository {
     expectedContent?: string,
   ): Promise<UpdateChunkResult>;
 
-  /** Null when the chunk does not exist. */
+  /**
+   * Stores the override only while `before` occurs in the chunk as stored
+   * (checked in the same statement). `override` is null when nothing was stored.
+   */
   abstract CreateOverride(
     chunkId: string,
     conversationId: string,
     before: string,
     after: string,
-  ): Promise<ChunkOverride | null>;
+  ): Promise<CreateOverrideResult>;
 
   /** Oldest first; empty `chunkIds` lists every override of the conversation. */
   abstract ListOverrides(
