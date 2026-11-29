@@ -3,6 +3,34 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-11-29
+
+### Summary
+Per-conversation chunk overrides, compare-and-set chunk updates, PDF pages on chunks, and full-text search that also matches words as written.
+
+### Added
+- **Chunk overrides:** `CreateChunkOverride`, `ListChunkOverrides` and `DeleteChunkOverride`. An override is a correction one conversation reads into a library chunk at prompt time, without changing the chunk. A conversation can only see and delete its own. They are removed with their chunk (cascade) and with their conversation (`conversation.deleted`). Needs rag-db-schema changeset `knowledge-004-chunk-override`.
+- **`page` on chunks:** stored by `CreateChunks` and returned on every chunk (0 = none). Needs `knowledge-003-chunk-page`.
+- **`UpdateChunk.expectedContent`:** when set, the update happens only if the content is still exactly that; otherwise `ABORTED`. Two corrections can no longer overwrite each other.
+
+### Changed
+- **Full-text candidates** OR the stemmed English query with the words as written (English stopwords skipped, since `ts_rank_cd` has no IDF), matching the new `tsv` column. Needs `knowledge-005-tsv-simple`.
+- **Vector candidates** are materialised and re-sorted by exact distance, as pgvector recommends with `hnsw.iterative_scan = relaxed_order`, because that order becomes the vector rank in RRF.
+- **Submodule:** `common-proto` on v2.2.0.
+- **`prisma/schema.prisma`:** `chunk.page`, `chunk_override`, the `tsv` expression and the `image` modality.
+
+### Fixed
+N/A
+
+### Deprecated
+N/A
+
+### Removed
+N/A
+
+### Security
+N/A
+
 ## [1.2.0] - 2026-11-29
 
 ### Summary

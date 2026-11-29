@@ -15,7 +15,7 @@ model document {
   id              String   @id @default(uuid()) @db.Uuid
   filename        String
   mime            String
-  /// text | audio | video
+  /// text | audio | video | image
   modality        String
   /// library | conversation
   scope           String
@@ -36,24 +36,42 @@ model document {
 
 model chunk {
   /// Defaulted in the database because chunks are inserted with raw SQL.
-  id          String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  document_id String                   @db.Uuid
-  chunk_index Int
-  content     String
-  token_count Int
-  start_ms    BigInt?
-  end_ms      BigInt?
-  frame_path  String?
+  id             String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  document_id    String                   @db.Uuid
+  chunk_index    Int
+  content        String
+  token_count    Int
+  start_ms       BigInt?
+  end_ms         BigInt?
+  frame_path     String?
+  /// 1-based PDF page; null when not paged.
+  page           Int?
   /// True once the user has corrected this chunk's text.
-  edited      Boolean                  @default(false)
-  embedding   Unsupported("vector")
-  /// GENERATED ALWAYS AS (to_tsvector('english', content)) STORED; defined in rag-db-schema.
-  tsv         Unsupported("tsvector")? @default(dbgenerated("to_tsvector('english'::regconfig, content)"))
-  document    document                 @relation(fields: [document_id], references: [id], onDelete: Cascade)
+  edited         Boolean                  @default(false)
+  embedding      Unsupported("vector")
+  /// GENERATED ALWAYS AS (to_tsvector('english', content) || to_tsvector('simple', content)) STORED; defined in rag-db-schema.
+  tsv            Unsupported("tsvector")? @default(dbgenerated("(to_tsvector('english'::regconfig, content) || to_tsvector('simple'::regconfig, content))"))
+  document       document                 @relation(fields: [document_id], references: [id], onDelete: Cascade)
+  chunk_override chunk_override[]
 
   @@unique([document_id, chunk_index], map: "uq_chunk_document_id_chunk_index")
   @@index([embedding], map: "idx_chunk_embedding_hnsw")
   @@index([tsv], map: "idx_chunk_tsv_gin", type: Gin)
+  @@schema("knowledge")
+}
+
+/// A correction one conversation reads into a chunk at prompt time; the chunk is untouched.
+model chunk_override {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  chunk_id        String   @db.Uuid
+  /// A conversation.conversation id; no foreign key across domains.
+  conversation_id String   @db.Uuid
+  before          String
+  after           String
+  created_at      DateTime @default(now()) @db.Timestamptz(6)
+  chunk           chunk    @relation(fields: [chunk_id], references: [id], onDelete: Cascade)
+
+  @@index([conversation_id, chunk_id], map: "idx_chunk_override_conversation_chunk")
   @@schema("knowledge")
 }
 

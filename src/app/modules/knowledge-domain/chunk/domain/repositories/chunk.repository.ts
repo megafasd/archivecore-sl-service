@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import {
   Chunk,
   ChunkInput,
+  ChunkOverride,
   SearchHit,
 } from 'src/app/common-proto/messages/domain_knowledge/chunk/chunk_entities';
 import { PageQueryDto, skipOf } from 'src/app/common/dtos/page-query.dto';
@@ -9,6 +10,7 @@ import { PrismaService } from 'src/app/common/services/prisma.service';
 import {
   ChunkSearchParams,
   IChunkRepository,
+  UpdateChunkResult,
 } from '../interfaces/chunk-repository.interface';
 import { reciprocalRankFusion } from '../utils/rrf.util';
 
@@ -17,7 +19,7 @@ const PREVIEW_VALUES = 8;
 /** Columns selected for every chunk returned over gRPC. */
 const CHUNK_COLUMNS = `
   c.id, c.document_id, c.chunk_index, c.content, c.token_count,
-  c.start_ms, c.end_ms, c.frame_path, c.edited,
+  c.start_ms, c.end_ms, c.frame_path, c.edited, c.page,
   vector_dims(c.embedding) AS embedding_dim,
   (c.embedding::real[])[1:${PREVIEW_VALUES}] AS embedding_preview`;
 
@@ -43,6 +45,7 @@ interface ChunkRow {
   end_ms: bigint | null;
   frame_path: string | null;
   edited: boolean;
+  page: number | null;
   embedding_dim: number;
   embedding_preview: number[] | null;
 }
@@ -79,8 +82,8 @@ export class ChunkRepository extends IChunkRepository {
         for (const c of chunks) {
           await tx.$executeRawUnsafe(
             `INSERT INTO knowledge.chunk
-               (document_id, chunk_index, content, token_count, start_ms, end_ms, frame_path, embedding)
-             VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8::vector)`,
+               (document_id, chunk_index, content, token_count, start_ms, end_ms, frame_path, page, embedding)
+             VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9::vector)`,
             documentId,
             c.chunkIndex,
             c.content,
@@ -88,6 +91,7 @@ export class ChunkRepository extends IChunkRepository {
             c.startMs >= 0 ? c.startMs : null,
             c.endMs >= 0 ? c.endMs : null,
             c.framePath || null,
+            c.page && c.page > 0 ? c.page : null,
             toVectorLiteral(c.embedding),
           );
         }
@@ -127,24 +131,80 @@ export class ChunkRepository extends IChunkRepository {
   /**
    * Replaces a chunk's text with the user's correction. The caller re-embeds
    * it; the generated tsvector updates itself, so full-text search finds the
-   * corrected words at once. Returns null if the chunk does not exist.
+   * corrected words at once. With `expectedContent`, the update happens only
+   * while the content is still exactly that (compare-and-set), so two
+   * corrections cannot overwrite each other.
    */
   async UpdateChunk(
     id: string,
     content: string,
     tokenCount: number,
     embedding: number[],
-  ): Promise<Chunk | null> {
+    expectedContent = '',
+  ): Promise<UpdateChunkResult> {
     const updated = await this.prisma.$executeRawUnsafe(
       `UPDATE knowledge.chunk
          SET content = $2, token_count = $3, embedding = $4::vector, edited = true
-       WHERE id = $1::uuid`,
+       WHERE id = $1::uuid AND ($5 = '' OR content = $5)`,
       id,
       content,
       tokenCount,
       toVectorLiteral(embedding),
+      expectedContent,
     );
-    return updated ? this.GetChunk(id) : null;
+    if (updated) return { chunk: await this.GetChunk(id), conflict: false };
+    // Nothing changed: either the chunk is gone or its content moved on.
+    const exists = expectedContent ? await this.GetChunk(id) : null;
+    return { chunk: null, conflict: !!exists };
+  }
+
+  async CreateOverride(
+    chunkId: string,
+    conversationId: string,
+    before: string,
+    after: string,
+  ): Promise<ChunkOverride | null> {
+    const rows = await this.prisma.$queryRawUnsafe<OverrideRow[]>(
+      `INSERT INTO knowledge.chunk_override (chunk_id, conversation_id, before, after)
+       SELECT c.id, $2::uuid, $3, $4 FROM knowledge.chunk c WHERE c.id = $1::uuid
+       RETURNING ${OVERRIDE_COLUMNS}`,
+      chunkId,
+      conversationId,
+      before,
+      after,
+    );
+    return rows[0] ? toOverride(rows[0]) : null;
+  }
+
+  async ListOverrides(
+    conversationId: string,
+    chunkIds: string[],
+  ): Promise<ChunkOverride[]> {
+    const rows = await this.prisma.$queryRawUnsafe<OverrideRow[]>(
+      `SELECT ${OVERRIDE_COLUMNS} FROM knowledge.chunk_override
+       WHERE conversation_id = $1::uuid
+         AND (cardinality($2::uuid[]) = 0 OR chunk_id = ANY($2::uuid[]))
+       ORDER BY created_at`,
+      conversationId,
+      chunkIds,
+    );
+    return rows.map(toOverride);
+  }
+
+  async DeleteOverride(id: string, conversationId: string): Promise<boolean> {
+    const deleted = await this.prisma.$executeRawUnsafe(
+      `DELETE FROM knowledge.chunk_override WHERE id = $1::uuid AND conversation_id = $2::uuid`,
+      id,
+      conversationId,
+    );
+    return deleted > 0;
+  }
+
+  async DeleteOverridesByConversation(conversationId: string): Promise<number> {
+    return this.prisma.$executeRawUnsafe(
+      `DELETE FROM knowledge.chunk_override WHERE conversation_id = $1::uuid`,
+      conversationId,
+    );
   }
 
   /**
@@ -224,6 +284,7 @@ export class ChunkRepository extends IChunkRepository {
       endMs: r.end_ms === null ? -1 : Number(r.end_ms),
       framePath: r.frame_path ?? '',
       edited: r.edited,
+      page: r.page ?? 0,
       embeddingDim: r.embedding_dim,
       embeddingPreview: (r.embedding_preview ?? []).map(Number),
     };
@@ -237,11 +298,18 @@ async function vectorCandidates(
   limit: number,
   documentIds: string[],
 ): Promise<string[]> {
+  // With hnsw.iterative_scan = relaxed_order the index may return rows slightly
+  // out of order; materialise them and sort by the exact distance (pgvector's
+  // recommended pattern), since this order becomes the vector rank in RRF.
   const rows = await db.$queryRawUnsafe<{ id: string }[]>(
-    `SELECT c.id FROM knowledge.chunk c JOIN knowledge.document d ON d.id = c.document_id
-     WHERE ${SEARCH_SCOPE}
-     ORDER BY c.embedding <=> $1::vector
-     LIMIT $3`,
+    `WITH nearest AS MATERIALIZED (
+       SELECT c.id, c.embedding <=> $1::vector AS distance
+       FROM knowledge.chunk c JOIN knowledge.document d ON d.id = c.document_id
+       WHERE ${SEARCH_SCOPE}
+       ORDER BY c.embedding <=> $1::vector
+       LIMIT $3
+     )
+     SELECT id FROM nearest ORDER BY distance`,
     vector,
     conversationId,
     limit,
@@ -259,9 +327,20 @@ async function textCandidates(
 ): Promise<string[]> {
   // plainto_tsquery ANDs every word, which rarely matches a full question.
   // OR the lexemes instead and let ts_rank_cd reward chunks that match more of them.
+  // Both configurations, as in the tsv column: stemmed English, and words as
+  // written (names, codes, other languages). The as-written half skips English
+  // stopwords: ts_rank_cd has no IDF, so "the" would otherwise rank chunks.
   const rows = await db.$queryRawUnsafe<{ id: string }[]>(
-    `WITH q AS (
-       SELECT NULLIF(replace(plainto_tsquery('english', $1)::text, '&', '|'), '')::tsquery AS query
+    `WITH words AS (
+       SELECT DISTINCT w FROM regexp_split_to_table(lower($1), '[^[:alnum:]]+') AS w
+       WHERE w <> '' AND to_tsvector('english', w) <> ''::tsvector
+     ),
+     q AS (
+       SELECT NULLIF(
+         concat_ws(' | ',
+           NULLIF(replace(plainto_tsquery('english', $1)::text, '&', '|'), ''),
+           (SELECT string_agg(quote_literal(w), ' | ') FROM words)),
+         '')::tsquery AS query
      )
      SELECT c.id FROM knowledge.chunk c JOIN knowledge.document d ON d.id = c.document_id, q
      WHERE q.query IS NOT NULL AND c.tsv @@ q.query AND ${SEARCH_SCOPE}
@@ -273,6 +352,28 @@ async function textCandidates(
     documentIds,
   );
   return rows.map((r) => r.id);
+}
+
+const OVERRIDE_COLUMNS = `id, chunk_id, conversation_id, before, after, created_at`;
+
+interface OverrideRow {
+  id: string;
+  chunk_id: string;
+  conversation_id: string;
+  before: string;
+  after: string;
+  created_at: Date;
+}
+
+function toOverride(r: OverrideRow): ChunkOverride {
+  return {
+    id: r.id,
+    chunkId: r.chunk_id,
+    conversationId: r.conversation_id,
+    before: r.before,
+    after: r.after,
+    createdAt: r.created_at.toISOString(),
+  };
 }
 
 function toVectorLiteral(values: number[]): string {

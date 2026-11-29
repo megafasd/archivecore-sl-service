@@ -8,7 +8,7 @@ The structure and naming follow a reference service-layer layout (`reference-sl-
 
 | Domain | Postgres schema | gRPC services (package) | Owns |
 |---|---|---|---|
-| knowledge | `knowledge` | `DocumentService`, `ChunkService` (`knowledge_service_api`) | documents, chunks, vectors, hybrid search |
+| knowledge | `knowledge` | `DocumentService`, `ChunkService` (`knowledge_service_api`) | documents, chunks, vectors, hybrid search, per-conversation chunk overrides |
 | conversation | `conversation` | `ConversationService`, `MessageService` (`conversation_service_api`) | conversations, messages |
 | health | (none) | `HealthCheckService` (`healthcheck`) | SERVING when the database and pgvector answer |
 

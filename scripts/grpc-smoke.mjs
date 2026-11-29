@@ -194,6 +194,39 @@ assert.ok(
   'attachment leaked into another conversation',
 );
 
+// Per-conversation overrides of a library chunk: visible only to their conversation.
+const libChunk = (await chunks.listChunks({ documentId: lib.id })).items[0];
+const { override: ov } = await chunks.createChunkOverride({
+  chunkId: libChunk.id,
+  conversationId: conv.id,
+  before: libChunk.content.split(' ')[0],
+  after: 'Corrected',
+});
+assert.equal(ov.chunkId, libChunk.id);
+const ovs = await chunks.listChunkOverrides({ conversationId: conv.id, chunkIds: [libChunk.id] });
+assert.deepEqual(ovs.items.map((o) => o.id), [ov.id]);
+assert.equal((await chunks.listChunkOverrides({ conversationId: other.id })).items?.length ?? 0, 0);
+await assert.rejects(
+  chunks.deleteChunkOverride({ id: ov.id, conversationId: other.id }),
+  /not found/,
+);
+console.log('chunk overrides are per conversation: ok');
+
+// Compare-and-set: a stale expectedContent is refused and the chunk is unchanged.
+const [libVec0] = await embed([libChunk.content]);
+await assert.rejects(
+  chunks.updateChunk({
+    id: libChunk.id,
+    content: 'something else',
+    tokenCount: 2,
+    embedding: libVec0,
+    expectedContent: 'not the current text',
+  }),
+  /ABORTED|changed since/,
+);
+assert.equal((await chunks.getChunk({ id: libChunk.id })).chunk.content, libChunk.content);
+console.log('updateChunk with a stale expectedContent is refused: ok');
+
 await msgs.createMessage({
   conversationId: conv.id,
   role: 'user',
@@ -238,5 +271,11 @@ await eventually(
   'attachment removed by conversation.deleted',
 );
 console.log('conversation.deleted removed the attachment in the knowledge domain: ok');
+await eventually(
+  async () =>
+    assert.equal((await chunks.listChunkOverrides({ conversationId: conv.id })).items?.length ?? 0, 0),
+  'overrides removed by conversation.deleted',
+);
+console.log('conversation.deleted removed the overrides: ok');
 await docs.deleteDocument({ id: lib.id });
 console.log('all checks passed');

@@ -1,8 +1,14 @@
 import {
+  ChunkOverrideResponse,
   ChunkResponse,
+  CreateChunkOverrideRequest,
   CreateChunksRequest,
   CreateChunksResponse,
+  DeleteChunkOverrideRequest,
+  DeleteChunkOverrideResponse,
   GetChunkRequest,
+  ListChunkOverridesRequest,
+  ListChunkOverridesResponse,
   ListChunksRequest,
   ListChunksResponse,
   SearchChunksRequest,
@@ -24,4 +30,21 @@ export abstract class IChunkService {
   ): Promise<SearchChunksResponse>;
 
   abstract UpdateChunk(payload: UpdateChunkRequest): Promise<ChunkResponse>;
+
+  abstract CreateChunkOverride(
+    payload: CreateChunkOverrideRequest,
+  ): Promise<ChunkOverrideResponse>;
+
+  abstract ListChunkOverrides(
+    query: ListChunkOverridesRequest,
+  ): Promise<ListChunkOverridesResponse>;
+
+  abstract DeleteChunkOverride(
+    payload: DeleteChunkOverrideRequest,
+  ): Promise<DeleteChunkOverrideResponse>;
+
+  /** The conversation is gone: its overrides go with it. */
+  abstract DeleteOverridesByConversation(
+    conversationId: string,
+  ): Promise<number>;
 }

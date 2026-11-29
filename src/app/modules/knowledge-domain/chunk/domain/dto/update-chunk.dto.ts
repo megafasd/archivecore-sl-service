@@ -28,4 +28,8 @@ export class UpdateChunkDto {
   @IsArray()
   @IsNumber({}, { each: true })
   embedding: number[] = [];
+
+  /** Update only while the content is still exactly this; empty skips the check. */
+  @IsString()
+  expectedContent = '';
 }

@@ -11,8 +11,19 @@ import {
   SearchChunksRequest,
   SearchChunksResponse,
   UpdateChunkRequest,
+  ChunkOverrideResponse,
+  CreateChunkOverrideRequest,
+  DeleteChunkOverrideRequest,
+  DeleteChunkOverrideResponse,
+  ListChunkOverridesRequest,
+  ListChunkOverridesResponse,
 } from 'src/app/common-proto/messages/domain_knowledge/chunk/chunk_service';
 import { BaseGrpcController } from 'src/app/common/controllers/base-grpc.controller';
+import {
+  CreateChunkOverrideDto,
+  DeleteChunkOverrideDto,
+  ListChunkOverridesDto,
+} from '../dto/chunk-override.dto';
 import { CreateChunksDto } from '../dto/create-chunks.dto';
 import { GetChunkDto } from '../dto/get-chunk.dto';
 import { ListChunksDto } from '../dto/list-chunks.dto';
@@ -60,5 +71,32 @@ export class ChunkGrpcController
   async updateChunk(request: UpdateChunkRequest): Promise<ChunkResponse> {
     const dto = await this.validateAndTransform(UpdateChunkDto, request);
     return this.chunkService.UpdateChunk(dto);
+  }
+
+  async createChunkOverride(
+    request: CreateChunkOverrideRequest,
+  ): Promise<ChunkOverrideResponse> {
+    const dto = await this.validateAndTransform(
+      CreateChunkOverrideDto,
+      request,
+    );
+    return this.chunkService.CreateChunkOverride(dto);
+  }
+
+  async listChunkOverrides(
+    request: ListChunkOverridesRequest,
+  ): Promise<ListChunkOverridesResponse> {
+    const dto = await this.validateAndTransform(ListChunkOverridesDto, request);
+    return this.chunkService.ListChunkOverrides(dto);
+  }
+
+  async deleteChunkOverride(
+    request: DeleteChunkOverrideRequest,
+  ): Promise<DeleteChunkOverrideResponse> {
+    const dto = await this.validateAndTransform(
+      DeleteChunkOverrideDto,
+      request,
+    );
+    return this.chunkService.DeleteChunkOverride(dto);
   }
 }

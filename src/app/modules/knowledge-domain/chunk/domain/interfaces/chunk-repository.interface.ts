@@ -1,6 +1,7 @@
 import {
   Chunk,
   ChunkInput,
+  ChunkOverride,
   SearchHit,
 } from 'src/app/common-proto/messages/domain_knowledge/chunk/chunk_entities';
 import { PageQueryDto } from 'src/app/common/dtos/page-query.dto';
@@ -13,6 +14,13 @@ export interface ChunkSearchParams {
   topK: number;
   /** Restrict the search to these documents; empty searches everything in scope. */
   documentIds: string[];
+}
+
+/** What UpdateChunk did: the updated chunk, or why there is none. */
+export interface UpdateChunkResult {
+  chunk: Chunk | null;
+  /** The chunk exists but its content was no longer the expected one. */
+  conflict: boolean;
 }
 
 export abstract class IChunkRepository {
@@ -33,11 +41,37 @@ export abstract class IChunkRepository {
 
   abstract SearchChunks(params: ChunkSearchParams): Promise<SearchHit[]>;
 
-  /** Null when it does not exist. */
+  /**
+   * With `expectedContent`, updates only while the content is still exactly
+   * that (compare-and-set). `chunk` is null when nothing was updated.
+   */
   abstract UpdateChunk(
     id: string,
     content: string,
     tokenCount: number,
     embedding: number[],
-  ): Promise<Chunk | null>;
+    expectedContent?: string,
+  ): Promise<UpdateChunkResult>;
+
+  /** Null when the chunk does not exist. */
+  abstract CreateOverride(
+    chunkId: string,
+    conversationId: string,
+    before: string,
+    after: string,
+  ): Promise<ChunkOverride | null>;
+
+  /** Oldest first; empty `chunkIds` lists every override of the conversation. */
+  abstract ListOverrides(
+    conversationId: string,
+    chunkIds: string[],
+  ): Promise<ChunkOverride[]>;
+
+  /** False when the conversation has no such override. */
+  abstract DeleteOverride(id: string, conversationId: string): Promise<boolean>;
+
+  /** Returns how many were removed. */
+  abstract DeleteOverridesByConversation(
+    conversationId: string,
+  ): Promise<number>;
 }

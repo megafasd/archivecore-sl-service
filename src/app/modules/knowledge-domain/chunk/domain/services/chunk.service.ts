@@ -1,16 +1,22 @@
 import { Injectable } from '@nestjs/common';
 import {
+  ChunkOverrideResponse,
   ChunkResponse,
+  CreateChunkOverrideRequest,
   CreateChunksRequest,
   CreateChunksResponse,
+  DeleteChunkOverrideRequest,
+  DeleteChunkOverrideResponse,
   GetChunkRequest,
+  ListChunkOverridesRequest,
+  ListChunkOverridesResponse,
   ListChunksRequest,
   ListChunksResponse,
   SearchChunksRequest,
   SearchChunksResponse,
   UpdateChunkRequest,
 } from 'src/app/common-proto/messages/domain_knowledge/chunk/chunk_service';
-import { invalid, notFound } from 'src/app/common/errors/rpc-errors';
+import { conflict, invalid, notFound } from 'src/app/common/errors/rpc-errors';
 import { IChunkRepository } from '../interfaces/chunk-repository.interface';
 import { IChunkService } from '../interfaces/chunk-service.interface';
 
@@ -69,14 +75,56 @@ export class ChunkService extends IChunkService {
 
   async UpdateChunk(payload: UpdateChunkRequest): Promise<ChunkResponse> {
     this.assertDim(payload.embedding);
-    const chunk = await this.chunkRepository.UpdateChunk(
+    const result = await this.chunkRepository.UpdateChunk(
       payload.id,
       payload.content,
       payload.tokenCount ?? 0,
       payload.embedding,
+      payload.expectedContent ?? '',
     );
-    if (!chunk) throw notFound('chunk', payload.id);
-    return { chunk };
+    if (result.conflict)
+      throw conflict(`chunk ${payload.id} changed since it was read`);
+    if (!result.chunk) throw notFound('chunk', payload.id);
+    return { chunk: result.chunk };
+  }
+
+  async CreateChunkOverride(
+    payload: CreateChunkOverrideRequest,
+  ): Promise<ChunkOverrideResponse> {
+    const override = await this.chunkRepository.CreateOverride(
+      payload.chunkId,
+      payload.conversationId,
+      payload.before,
+      payload.after ?? '',
+    );
+    if (!override) throw notFound('chunk', payload.chunkId);
+    return { override };
+  }
+
+  async ListChunkOverrides(
+    query: ListChunkOverridesRequest,
+  ): Promise<ListChunkOverridesResponse> {
+    return {
+      items: await this.chunkRepository.ListOverrides(
+        query.conversationId,
+        query.chunkIds ?? [],
+      ),
+    };
+  }
+
+  async DeleteChunkOverride(
+    payload: DeleteChunkOverrideRequest,
+  ): Promise<DeleteChunkOverrideResponse> {
+    const success = await this.chunkRepository.DeleteOverride(
+      payload.id,
+      payload.conversationId,
+    );
+    if (!success) throw notFound('chunk override', payload.id);
+    return { success };
+  }
+
+  DeleteOverridesByConversation(conversationId: string): Promise<number> {
+    return this.chunkRepository.DeleteOverridesByConversation(conversationId);
   }
 
   private assertDim(embedding: number[] = []): void {

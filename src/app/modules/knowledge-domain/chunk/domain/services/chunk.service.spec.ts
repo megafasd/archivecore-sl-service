@@ -15,10 +15,12 @@ const chunk: Chunk = {
   startMs: -1,
   endMs: -1,
   framePath: '',
+  page: 0,
   embeddingDim: 1024,
   embeddingPreview: [],
   edited: false,
 };
+const CONV = '0192f3a0-0000-7000-8000-0000000000c1';
 
 describe('ChunkService', () => {
   let repo: jest.Mocked<IChunkRepository>;
@@ -32,6 +34,10 @@ describe('ChunkService', () => {
       ListChunks: jest.fn(),
       SearchChunks: jest.fn(),
       UpdateChunk: jest.fn(),
+      CreateOverride: jest.fn(),
+      ListOverrides: jest.fn(),
+      DeleteOverride: jest.fn(),
+      DeleteOverridesByConversation: jest.fn(),
     };
     service = new ChunkService(repo);
   });
@@ -46,6 +52,7 @@ describe('ChunkService', () => {
         startMs: -1,
         endMs: -1,
         framePath: '',
+        page: 0,
         embedding: vec(),
       },
     ];
@@ -67,6 +74,7 @@ describe('ChunkService', () => {
             startMs: -1,
             endMs: -1,
             framePath: '',
+            page: 0,
             embedding: [1, 2],
           },
         ],
@@ -118,24 +126,96 @@ describe('ChunkService', () => {
   });
 
   it('updates a chunk or throws NOT_FOUND', async () => {
-    repo.UpdateChunk.mockResolvedValueOnce({ ...chunk, edited: true });
+    repo.UpdateChunk.mockResolvedValueOnce({
+      chunk: { ...chunk, edited: true },
+      conflict: false,
+    });
     await expect(
       service.UpdateChunk({
         id: ID,
         content: 'y',
         tokenCount: 1,
         embedding: vec(),
+        expectedContent: '',
       }),
     ).resolves.toEqual({ chunk: { ...chunk, edited: true } });
 
-    repo.UpdateChunk.mockResolvedValueOnce(null);
+    repo.UpdateChunk.mockResolvedValueOnce({ chunk: null, conflict: false });
     await expect(
       service.UpdateChunk({
         id: ID,
         content: 'y',
         tokenCount: 1,
         embedding: vec(),
+        expectedContent: '',
       }),
     ).rejects.toThrow(/not found/);
+  });
+
+  it('passes the expected content and reports a changed chunk as a conflict', async () => {
+    repo.UpdateChunk.mockResolvedValueOnce({ chunk: null, conflict: true });
+    await expect(
+      service.UpdateChunk({
+        id: ID,
+        content: 'y',
+        tokenCount: 1,
+        embedding: vec(),
+        expectedContent: 'x',
+      }),
+    ).rejects.toThrow(/changed since it was read/);
+    expect(repo.UpdateChunk).toHaveBeenCalledWith(ID, 'y', 1, vec(), 'x');
+  });
+
+  describe('overrides', () => {
+    const override = {
+      id: '0192f3a0-0000-7000-8000-0000000000e1',
+      chunkId: ID,
+      conversationId: CONV,
+      before: 'top of my lip',
+      after: 'top of my mind',
+      createdAt: '2026-11-29T00:00:00.000Z',
+    };
+
+    it('creates one, or throws NOT_FOUND for a missing chunk', async () => {
+      repo.CreateOverride.mockResolvedValueOnce(override);
+      await expect(
+        service.CreateChunkOverride({
+          chunkId: ID,
+          conversationId: CONV,
+          before: override.before,
+          after: override.after,
+        }),
+      ).resolves.toEqual({ override });
+
+      repo.CreateOverride.mockResolvedValueOnce(null);
+      await expect(
+        service.CreateChunkOverride({
+          chunkId: ID,
+          conversationId: CONV,
+          before: 'a',
+          after: 'b',
+        }),
+      ).rejects.toThrow(/not found/);
+    });
+
+    it('lists the overrides of a conversation, optionally for given chunks', async () => {
+      repo.ListOverrides.mockResolvedValue([override]);
+      await expect(
+        service.ListChunkOverrides({ conversationId: CONV, chunkIds: [ID] }),
+      ).resolves.toEqual({ items: [override] });
+      expect(repo.ListOverrides).toHaveBeenCalledWith(CONV, [ID]);
+    });
+
+    it('deletes only within the conversation', async () => {
+      repo.DeleteOverride.mockResolvedValueOnce(true);
+      await expect(
+        service.DeleteChunkOverride({ id: override.id, conversationId: CONV }),
+      ).resolves.toEqual({ success: true });
+
+      repo.DeleteOverride.mockResolvedValueOnce(false);
+      await expect(
+        service.DeleteChunkOverride({ id: override.id, conversationId: CONV }),
+      ).rejects.toThrow(/not found/);
+    });
   });
 });
