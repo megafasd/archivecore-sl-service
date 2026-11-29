@@ -22,6 +22,7 @@ export class MessageRepository extends IMessageRepository {
         attachments: parseJsonArray(payload.attachmentsJson),
         prompt_tokens: payload.promptTokens ?? 0,
         completion_tokens: payload.completionTokens ?? 0,
+        personality: payload.personality || 'neutral',
       },
     });
     return this.toEntity(row);
@@ -55,6 +56,7 @@ export class MessageRepository extends IMessageRepository {
       completionTokens: row.completion_tokens,
       createdAt: row.created_at.toISOString(),
       attachmentsJson: JSON.stringify(row.attachments ?? []),
+      personality: row.personality,
     };
   }
 }

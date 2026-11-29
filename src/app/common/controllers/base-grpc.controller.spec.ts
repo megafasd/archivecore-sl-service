@@ -24,6 +24,26 @@ describe('BaseGrpcController.validateAndTransform', () => {
     expect(dto.conversationId).toBeUndefined();
   });
 
+  it('keeps a message personality and treats "" as unset', async () => {
+    const base = {
+      conversationId: '0192f3a0-0000-7000-8000-0000000000c1',
+      role: 'assistant',
+      content: 'x',
+      promptTokens: 0,
+      completionTokens: 0,
+    };
+    const set = await controller.run(CreateMessageDto, {
+      ...base,
+      personality: 'ultron',
+    });
+    expect(set.personality).toBe('ultron');
+    const unset = await controller.run(CreateMessageDto, {
+      ...base,
+      personality: '',
+    });
+    expect(unset.personality).toBeUndefined();
+  });
+
   it('rejects a page larger than 100', async () => {
     await expect(
       controller.run(ListDocumentsDto, { page: 1, limit: 101 }),

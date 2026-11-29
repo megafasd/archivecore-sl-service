@@ -5,6 +5,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  MaxLength,
   Min,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
@@ -33,6 +34,13 @@ export class CreateMessageDto {
   @IsOptional()
   @IsJSON()
   attachmentsJson?: string;
+
+  /** The personality that wrote an assistant answer; unset = 'neutral'. */
+  @Transform(emptyToUndefined)
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  personality?: string;
 
   @IsInt()
   @Min(0)

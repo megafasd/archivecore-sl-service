@@ -28,6 +28,7 @@ export class MessageGrpcController
       ...dto,
       citationsJson: dto.citationsJson ?? '',
       attachmentsJson: dto.attachmentsJson ?? '',
+      personality: dto.personality ?? '',
     });
   }
 

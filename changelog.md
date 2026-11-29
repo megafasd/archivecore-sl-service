@@ -3,6 +3,30 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-11-29
+
+### Summary
+Messages carry the personality that wrote them.
+
+### Added
+- **`personality` on messages:** `CreateMessage` stores it (unset = `neutral`), and `Message` returns it. Needs rag-db-schema changeset `conversation-002-message-personality`.
+
+### Changed
+- **Submodule:** `common-proto` on v2.1.0.
+- **`prisma/schema.prisma`:** pulled again for `message.personality`.
+
+### Fixed
+N/A
+
+### Deprecated
+N/A
+
+### Removed
+N/A
+
+### Security
+N/A
+
 ## [1.1.0] - 2026-11-29
 
 ### Summary

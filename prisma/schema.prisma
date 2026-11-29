@@ -79,10 +79,10 @@ model message {
   /// Files sent with a user message: [{documentId, filename, modality}]; opaque to this service.
   attachments       Json         @default("[]")
   created_at        DateTime     @default(now()) @db.Timestamptz(6)
+  /// Assistant answers: the personality that wrote it (neutral, vision, ...); 'neutral' for user messages and older rows.
+  personality       String       @default("neutral")
   conversation      conversation @relation(fields: [conversation_id], references: [id], onDelete: Cascade)
 
   @@index([conversation_id, created_at], map: "idx_message_conversation_created")
   @@schema("conversation")
 }
-
-

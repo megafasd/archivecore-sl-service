@@ -14,6 +14,7 @@ const message = {
   completionTokens: 0,
   createdAt: '2026-11-29T00:00:00.000Z',
   attachmentsJson: '[]',
+  personality: 'neutral',
 };
 const request = {
   conversationId: CONV,
@@ -23,6 +24,7 @@ const request = {
   promptTokens: 0,
   completionTokens: 0,
   attachmentsJson: '',
+  personality: '',
 };
 
 describe('MessageService', () => {
