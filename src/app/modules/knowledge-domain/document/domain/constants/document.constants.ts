@@ -1,4 +1,5 @@
-export const DOCUMENT_MODALITIES = ['text', 'audio', 'video'];
+/** Must match the document_modality_check constraint in rag-db-schema. */
+export const DOCUMENT_MODALITIES = ['text', 'audio', 'video', 'image'];
 
 export const DOCUMENT_SCOPES = ['library', 'conversation'];
 
