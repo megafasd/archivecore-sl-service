@@ -1,8 +1,10 @@
 # rag-sl-service (service layer)
 
+Part of a six-repo project (business-layer, service-layer, frontend, infra, rag-db-schema, common-proto) cloned side by side in one folder; see [Get the code](https://github.com/megafasd/infra#2-get-the-code).
+
 The data service of the RAG chatbot. It is one NestJS app serving gRPC, and it reads and writes one PostgreSQL database (with pgvector) through **Prisma**. It makes no AI calls: embeddings arrive already computed from the business layer.
 
-It does **not** own the database schema. Tables, indexes and extensions are defined and migrated in [`rag-db-schema`](../rag-db-schema) (Liquibase), as the reference project's database is in `reference-db-schema`. This repo only introspects the schema and generates the Prisma client.
+It does **not** own the database schema. Tables, indexes and extensions are defined and migrated in [`rag-db-schema`](https://github.com/megafasd/rag-db-schema) (Liquibase), as the reference project's database is in `reference-db-schema`. This repo only introspects the schema and generates the Prisma client.
 
 The structure and naming follow a reference service-layer layout (`reference-sl-service`).
 
@@ -54,7 +56,7 @@ Every entity module has the same shape:
 
 ## Contracts
 
-The `.proto` files and the TypeScript generated from them live in [`common-proto`](../common-proto), a git submodule mounted at `src/app/common-proto/`. Code imports generated types from `src/app/common-proto/messages/<domain_x>/<entity>/<entity>_service`. The server loads each domain's aggregator proto (`proto/<domain_x>/<domain>_service.proto`), which nest-cli copies into `dist`. This repo runs no protoc.
+The `.proto` files and the TypeScript generated from them live in [`common-proto`](https://github.com/megafasd/common-proto), a git submodule mounted at `src/app/common-proto/`. Code imports generated types from `src/app/common-proto/messages/<domain_x>/<entity>/<entity>_service`. The server loads each domain's aggregator proto (`proto/<domain_x>/<domain>_service.proto`), which nest-cli copies into `dist`. This repo runs no protoc.
 
 To change a contract, edit and tag it in `common-proto` (see its README). Then bump the submodule here: `cd src/app/common-proto && git fetch && git checkout <tag>`, and commit the new pointer.
 
@@ -106,7 +108,7 @@ docker compose -f ../infra/docker-compose.yml run --rm db-schema   # Liquibase u
 Then:
 
 ```
-git -c protocol.file.allow=always submodule update --init   # the contracts; the flag is needed while the URL is a local path
+git submodule update --init      # the contracts; not needed if you cloned with --recurse-submodules
 cp .env.example .env
 npm install
 npm run prisma:generate
