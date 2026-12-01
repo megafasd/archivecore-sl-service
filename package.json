@@ -1,7 +1,7 @@
 {
-  "name": "rag-sl-service",
+  "name": "archivecore-sl-service",
   "version": "0.0.1",
-  "description": "Service layer of the RAG chatbot: documents, chunks, hybrid search, conversations and messages over gRPC (Prisma + pgvector).",
+  "description": "Service layer of Archive Core: documents, chunks, hybrid search, conversations and messages over gRPC (Prisma + pgvector).",
   "author": "",
   "private": true,
   "license": "UNLICENSED",
