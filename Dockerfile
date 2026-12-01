@@ -1,4 +1,4 @@
-# The database schema is applied by ../rag-db-schema (Liquibase) before this
+# The database schema is applied by ../archivecore-db-schema (Liquibase) before this
 # service starts; this image only needs the generated Prisma client.
 
 # --- build ---

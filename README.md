@@ -98,11 +98,11 @@ The scope is library documents plus the attachments of the given conversation on
 
 ## Run locally
 
-Postgres and Redis come from `../infra`. Start them and apply the schema:
+Postgres and Redis come from `../archivecore-infra`. Start them and apply the schema:
 
 ```
-docker compose -f ../infra/docker-compose.yml up -d postgres redis
-docker compose -f ../infra/docker-compose.yml run --rm db-schema   # Liquibase update from ../rag-db-schema
+docker compose -f ../archivecore-infra/docker-compose.yml up -d postgres redis
+docker compose -f ../archivecore-infra/docker-compose.yml run --rm db-schema   # Liquibase update from ../archivecore-db-schema
 ```
 
 Then:
